@@ -1,0 +1,84 @@
+name: CI
+
+# Both crates against the shared fixtures (a copy of FlowMat's, see FIXTURES_SOURCE), natively and through the
+# WebAssembly build, and the editor's module built the same way FlowMat checks it.
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  crate:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        crate: [ condition-expression, flow-kernel ]
+    defaults:
+      run:
+        working-directory: ${{ matrix.crate }}
+
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+    # rustup is on the runner; with no arguments it installs the version, components and target that
+    # rust-toolchain.toml names.
+    - name: Rust toolchain
+      run: rustup toolchain install
+
+    - name: Format
+      run: cargo fmt --check
+
+    - name: Lint
+      run: cargo clippy --locked --all-targets -- -D warnings
+
+    - name: Lint the WebAssembly build
+      run: cargo clippy --locked --lib --target wasm32-unknown-unknown -- -D warnings
+
+    - name: Test against the shared fixtures
+      run: cargo test --locked
+
+    - name: Build for WebAssembly
+      run: cargo build --locked --release --lib --target wasm32-unknown-unknown
+
+    - name: Use Node.js 22
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 22.x
+
+    - name: Check the fixtures through the WebAssembly build
+      run: node wasm/check-fixtures.mjs
+
+  editor-module:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+    - name: Rust toolchain
+      working-directory: flow-kernel
+      run: rustup toolchain install
+
+    - name: Build the editor's module
+      run: flow-kernel/wasm/build.sh
+
+    - name: Use Node.js 22
+      uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      with:
+        node-version: 22.x
+
+    # The module links the condition language in; its checker runs on the same bytes in the editor.
+    - name: Check the condition fixtures through the editor's module
+      run: node condition-expression/wasm/check-fixtures.mjs dist/flowmat_flow_kernel.wasm
+
+    - name: Keep the module
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+      with:
+        name: flowmat_flow_kernel.wasm
+        path: dist/flowmat_flow_kernel.wasm
