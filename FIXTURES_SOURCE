@@ -1,0 +1,7 @@
+# The fixtures under */fixtures are a copy. Java writes the answers in FlowMat (Dev-Forge-Regime/FlowMat), which is
+# where they are changed; scripts/sync-fixtures.sh copies them here and rewrites this file.
+repository: Dev-Forge-Regime/FlowMat
+commit: 94f73cb426f5c81937d98245c799eb4f980b0919
+paths:
+  - compute/condition-expression/fixtures
+  - compute/flow-kernel/fixtures

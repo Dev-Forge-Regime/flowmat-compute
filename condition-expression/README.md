@@ -1,6 +1,6 @@
 # flowmat-condition
 
-FlowMat 조건식 언어의 Rust 구현이다. 백엔드의 Java `ConditionExpression`(`flowmat_backend/modules/workflow/.../domain/expression/ConditionExpression.java`)과 같은 결과, 같은 오류 문구, 같은 오류 위치를 낸다. [월간 계획](../../docs/status/MONTH-PLAN-2026-11-16.md)의 "계산 하나를 Rust로 구현해 같은 입력으로 비교"다. 서버는 여전히 Java를 쓴다. 이 크레이트를 어디에 쓸지는 [성능 기준선 §5](../../docs/operations/performance-baseline.md)의 판단을 따른다.
+FlowMat 조건식 언어의 Rust 구현이다. 백엔드의 Java `ConditionExpression`(`flowmat_backend/modules/workflow/.../domain/expression/ConditionExpression.java`)과 같은 결과, 같은 오류 문구, 같은 오류 위치를 낸다. [월간 계획](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/status/MONTH-PLAN-2026-11-16.md)의 "계산 하나를 Rust로 구현해 같은 입력으로 비교"다. 서버는 여전히 Java를 쓴다. 이 크레이트를 어디에 쓸지는 [성능 기준선 §5](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/operations/performance-baseline.md)의 판단을 따른다.
 
 ## 언어
 
