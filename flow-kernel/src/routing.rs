@@ -745,13 +745,7 @@ impl RunGraph {
         }
         for (name, kind) in &schema.properties {
             let Some(value) = attrs.get(name) else { continue };
-            let valid = match kind.as_str() {
-                "string" => value.is_string(),
-                "number" => value.is_number(),
-                "boolean" => value.is_boolean(),
-                _ => false,
-            };
-            if !valid {
+            if !crate::schema::matches(kind, value) {
                 return Err(Refusal::conflict(format!(
                     "Port {port} outputSnapshot.attrs.{name} must be {kind}."
                 )));

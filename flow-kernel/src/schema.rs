@@ -1,5 +1,9 @@
 //! A port's `schemaJson`: the small subset the backend's `PortSchema` reads, with the same messages. Names are kept in
 //! name order, as Java now keeps them, so the first mismatch named is always the same.
+//!
+//! A property is a scalar (`string`, `number`, `boolean`) or a list of one scalar,
+//! `{"type":"array","items":{"type":"number"}}`, kept as the kind `number[]` (FlowMat ADR-085). A list is not a
+//! condition attribute: conditions compare scalars.
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
@@ -14,6 +18,7 @@ pub struct PortSchema {
 }
 
 const TYPES: [&str; 3] = ["string", "number", "boolean"];
+const LIST: &str = "[]";
 
 impl PortSchema {
     /// `PortSchema.parse`: `None` for no schema, else the schema or why it is not one.
@@ -35,13 +40,7 @@ impl PortSchema {
                     if !valid_name(name) {
                         return Err(format!("schemaJson.properties has invalid name '{name}'."));
                     }
-                    let kind = property.get("type").and_then(Json::as_str).unwrap_or("");
-                    if !property.is_object() || !TYPES.contains(&kind) {
-                        return Err(format!(
-                            "schemaJson.properties.{name}.type must be string, number, or boolean."
-                        ));
-                    }
-                    properties.insert(name.clone(), kind.to_string());
+                    properties.insert(name.clone(), kind(name, property)?);
                 }
             }
             Some(_) => return Err("schemaJson.properties must be an object.".into()),
@@ -64,9 +63,18 @@ impl PortSchema {
         Ok(Some(PortSchema { properties, required }))
     }
 
-    /// The declared names, for a condition's `requireDeclaredAttributes`.
+    /// The scalar names, for a condition's `requireDeclaredAttributes` (`conditionNames`); a list is not compared.
     pub fn names(&self) -> HashSet<String> {
-        self.properties.keys().cloned().collect()
+        self.condition_names().into_iter().collect()
+    }
+
+    /// The scalar names in name order.
+    pub fn condition_names(&self) -> Vec<String> {
+        self.properties
+            .iter()
+            .filter(|(_, kind)| !is_list(kind))
+            .map(|(name, _)| name.clone())
+            .collect()
     }
 
     /// `PortSchema.requireCompatible`: an input's required properties must have the same type in the output.
@@ -81,6 +89,53 @@ impl PortSchema {
             }
         }
         Ok(())
+    }
+}
+
+/// A property's kind: its scalar type, or `type[]` for a list of that type.
+fn kind(name: &str, property: &Json) -> Result<String, String> {
+    let kind = type_of(Some(property));
+    if TYPES.contains(&kind) {
+        return Ok(kind.to_string());
+    }
+    if kind != "array" {
+        return Err(format!(
+            "schemaJson.properties.{name}.type must be string, number, boolean, or array."
+        ));
+    }
+    let item = type_of(property.get("items"));
+    if !TYPES.contains(&item) {
+        return Err(format!(
+            "schemaJson.properties.{name}.items.type must be string, number, or boolean."
+        ));
+    }
+    Ok(format!("{item}{LIST}"))
+}
+
+fn type_of(node: Option<&Json>) -> &str {
+    node.filter(|node| node.is_object())
+        .and_then(|node| node.get("type"))
+        .and_then(Json::as_str)
+        .unwrap_or("")
+}
+
+/// Whether a kind is a list (`number[]`).
+pub fn is_list(kind: &str) -> bool {
+    kind.ends_with(LIST)
+}
+
+/// `PortSchema.matches`: a scalar of the kind's type, or a list whose every item has the list's type.
+pub fn matches(kind: &str, value: &Json) -> bool {
+    if let Some(item) = kind.strip_suffix(LIST) {
+        return value
+            .as_array()
+            .is_some_and(|items| items.iter().all(|element| matches(item, element)));
+    }
+    match kind {
+        "string" => value.is_string(),
+        "number" => value.is_number(),
+        "boolean" => value.is_boolean(),
+        _ => false,
     }
 }
 

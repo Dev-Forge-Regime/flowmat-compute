@@ -377,9 +377,9 @@ fn declared(condition: &Condition, schema: Option<&PortSchema>) -> Result<(), St
     }
 }
 
-/// The declared names in name order, or none without a schema.
+/// The names a condition may use (the scalars) in name order, or none without a schema.
 fn attributes(schema: Option<&PortSchema>) -> Option<Json> {
-    schema.map(|schema| json!(schema.properties.keys().collect::<Vec<_>>()))
+    schema.map(|schema| json!(schema.condition_names()))
 }
 
 fn unknown_unit(units: &Units, unit: Option<&str>) -> bool {
