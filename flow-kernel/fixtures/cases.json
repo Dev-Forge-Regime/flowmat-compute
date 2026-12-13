@@ -210,6 +210,41 @@
         {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "out", "fromIoId": "in_o", "toIoId": "out_i", "defaultRoute": false}
       ]
     }},
+    {"id": "schema-list", "note": "Ports with a list property (ADR-085): samples is a list of numbers on both ends, so the connection fits. At run time a list of numbers passes, an item that is not a number or a number in place of the list is refused, and the list is not a condition attribute (the rule uses rate).", "probes": [
+        {"nodeId": "in", "output": {"quantity": 1, "attrs": {"samples": [0, 1.5, -2], "rate": 100}}},
+        {"nodeId": "in", "output": {"quantity": 1, "attrs": {"samples": [], "rate": 100}}},
+        {"nodeId": "in", "output": {"quantity": 1, "attrs": {"samples": [1, "2"], "rate": 100}}},
+        {"nodeId": "in", "output": {"quantity": 1, "attrs": {"samples": 3, "rate": 100}}}
+      ], "graph": {
+      "processes": [
+        {"processId": "in", "processName": "Read", "nodeType": "input"},
+        {"processId": "out", "processName": "Store", "nodeType": "output"}
+      ],
+      "ports": [
+        {"processIoId": "in_o", "processId": "in", "direction": "output", "resourceType": "signal", "requiredYn": "N", "allowShortageYn": "N", "schemaJson": {"type": "object", "properties": {"samples": {"type": "array", "items": {"type": "number"}}, "rate": {"type": "number"}}, "required": ["samples", "rate"]}, "validationRule": "attrs.rate > 0"},
+        {"processIoId": "out_i", "processId": "out", "direction": "input", "resourceType": "signal", "requiredYn": "Y", "allowShortageYn": "N", "schemaJson": {"type": "object", "properties": {"samples": {"type": "array", "items": {"type": "number"}}}, "required": ["samples"]}}
+      ],
+      "connections": [
+        {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "out", "fromIoId": "in_o", "toIoId": "out_i", "defaultRoute": false}
+      ]
+    }},
+    {"id": "schema-list-wrong", "note": "List mistakes: an input needing a list of text from a list of numbers, an item type that is not a scalar, a list without items, and a rule naming the list (a list is not a condition attribute).", "graph": {
+      "processes": [
+        {"processId": "in", "processName": "Read", "nodeType": "input"},
+        {"processId": "mid", "processName": "Check", "nodeType": "process"},
+        {"processId": "out", "processName": "Store", "nodeType": "output"}
+      ],
+      "ports": [
+        {"processIoId": "in_o", "processId": "in", "direction": "output", "resourceType": "signal", "requiredYn": "N", "allowShortageYn": "N", "schemaJson": {"type": "object", "properties": {"samples": {"type": "array", "items": {"type": "number"}}}, "required": ["samples"]}, "validationRule": "attrs.samples > 0"},
+        {"processIoId": "mid_i", "processId": "mid", "direction": "input", "resourceType": "signal", "requiredYn": "Y", "allowShortageYn": "N", "schemaJson": {"type": "object", "properties": {"samples": {"type": "array", "items": {"type": "string"}}}, "required": ["samples"]}},
+        {"processIoId": "mid_o", "processId": "mid", "direction": "output", "resourceType": "signal", "requiredYn": "N", "allowShortageYn": "N", "schemaJson": {"type": "object", "properties": {"rows": {"type": "array", "items": {"type": "array"}}}}},
+        {"processIoId": "out_i", "processId": "out", "direction": "input", "resourceType": "signal", "requiredYn": "N", "allowShortageYn": "N", "schemaJson": {"type": "object", "properties": {"rows": {"type": "array"}}}}
+      ],
+      "connections": [
+        {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "mid", "fromIoId": "in_o", "toIoId": "mid_i", "defaultRoute": false},
+        {"connectionId": "c2", "workflowId": "wf", "fromProcessId": "mid", "toProcessId": "out", "fromIoId": "mid_o", "toIoId": "out_i", "defaultRoute": false}
+      ]
+    }},
     {"id": "empty", "note": "A workflow with nothing in it.", "graph": {
       "processes": [],
       "ports": [],

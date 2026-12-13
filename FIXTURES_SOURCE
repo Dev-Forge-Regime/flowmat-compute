@@ -1,7 +1,7 @@
 # The fixtures under */fixtures are a copy. Java writes the answers in FlowMat (Dev-Forge-Regime/FlowMat), which is
 # where they are changed; scripts/sync-fixtures.sh copies them here and rewrites this file.
 repository: Dev-Forge-Regime/FlowMat
-commit: 813e5e3a9fe85d6b7fbee196f730bfe51861990e
+commit: c84e550fd94827f8b644cfe2ed16c8df16807eae
 paths:
   - compute/condition-expression/fixtures
   - compute/flow-kernel/fixtures
