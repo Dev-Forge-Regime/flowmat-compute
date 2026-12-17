@@ -26,6 +26,10 @@ FlowMat의 순수 계산을 Rust 라이브러리로 둔 저장소다. 서비스�
 
 툴체인은 각 크레이트의 `rust-toolchain.toml`(1.97.0, `wasm32-unknown-unknown`)이 정한다.
 
+## 측정
+
+`scripts/bench.sh`가 조건식(`condition-expression/examples/bench.rs`)과 흐름 검사(`flow-kernel/examples/bench.rs`)를 이 판의 고정 입력으로 재고 [`BENCHMARKS.md`](BENCHMARKS.md)에 붙일 한 줄을 낸다. 방법은 FlowMat `docs/operations/performance-baseline.md` §8이다. 크레이트 소스나 고정 입력을 바꾸는 PR은 merge 전에 줄을 더한다. CI는 숫자를 남기지 않고, `clippy --all-targets`로 측정 코드가 빌드되는지만 본다.
+
 ## 편집기 모듈과 판
 
 - `flow-kernel/wasm/build.sh`가 편집기가 싣는 모듈을 `dist/flowmat_flow_kernel.wasm`에 만든다. 경로를 바꿔 붙이므로 같은 소스와 툴체인이면 어디서 빌드해도 같은 바이트다. 옮기기 전 FlowMat에서 만든 모듈과 바이트가 같다(660,071바이트, sha256 `d334e666…45fc6`).
