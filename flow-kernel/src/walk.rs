@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{Map, Value as Json, json};
 
 use crate::decimal::Decimal;
-use crate::routing::{Decision, MAX_PASSES, Refusal, RunGraph, require_computable, with_quantity};
+use crate::routing::{Decision, Refusal, RunGraph, require_computable, with_quantity};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Status {
@@ -144,7 +144,7 @@ fn follow(runtime: &RunGraph, state: &mut State, first: Passed) -> Result<Option
                 .iter()
                 .filter(|step| step.node == decision.target_node_id)
                 .count()
-                >= MAX_PASSES
+                >= runtime.loop_passes()
         {
             // The loop's pass limit (ADR-045 decision 3): nothing goes on, and what would have is kept on record.
             let input = match &decision.quantity {

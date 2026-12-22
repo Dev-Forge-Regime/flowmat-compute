@@ -10,6 +10,7 @@ use serde_json::{Map, Value as Json, json};
 use crate::decimal::Decimal;
 use crate::graph::{self, Connection, Graph, Port, Process};
 use crate::ports;
+use crate::routing::MAX_PASSES;
 use crate::schema::PortSchema;
 
 /// The units the workflow may name, each with its type (`unit_master`); anything else is unknown. As the catalog looks a
@@ -348,6 +349,34 @@ pub fn validate(graph: &Graph, units: &Units) -> Json {
             )
             .with("processIds", json!(cycle)),
         );
+    }
+    // Right for some flows, such as asking a device again, so it does not stop publishing (ADR-086 decision 4).
+    let external: HashSet<&Option<String>> = graph
+        .node_executors
+        .iter()
+        .filter(|executor| executor.side_effects.as_deref() == Some("EXTERNAL"))
+        .map(|executor| &executor.process_id)
+        .collect();
+    if !external.is_empty() {
+        for id in cycle_members(&process_ids, &usable) {
+            if !external.contains(id) {
+                continue;
+            }
+            issues.push(
+                Draft::new(
+                    "warning",
+                    "EXTERNAL_ON_LOOP",
+                    id.clone(),
+                    None,
+                    None,
+                    format!(
+                        "{} has an external effect and is on a loop; each pass repeats it, up to {MAX_PASSES} times.",
+                        or_null(id.as_deref())
+                    ),
+                )
+                .with("loopPasses", json!(MAX_PASSES)),
+            );
+        }
     }
     // A stable sort: errors first, each kind in the order found.
     let (errors, warnings): (Vec<Draft>, Vec<Draft>) = issues.into_iter().partition(|issue| issue.severity == "error");

@@ -5,7 +5,7 @@ FlowMat의 순수 계산을 Rust 라이브러리로 둔 저장소다. 서비스�
 | 크레이트 | 하는 일 |
 |---|---|
 | [`condition-expression`](condition-expression/README.md) | 공정 연결의 조건과 포트 검증 규칙에 쓰는 조건식 언어. Java `ConditionExpression`과 같은 답·오류 문구·위치 |
-| [`flow-kernel`](flow-kernel/README.md) | 흐름의 의미: 포트 호환, 검증 31규칙, 경로 계산, 돌려 보기와 시간. 조건식 크레이트를 링크한다 |
+| [`flow-kernel`](flow-kernel/README.md) | 흐름의 의미: 포트 호환, 검증 32규칙, 경로 계산, 돌려 보기와 시간. 조건식 크레이트를 링크한다 |
 
 ## 어디서 왔나
 

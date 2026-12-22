@@ -2,7 +2,8 @@
 //! checks a draft as the backend's `WorkflowValidationService` does and routes a published revision as `FlowRunGraph`
 //! does, with the same answers: Java writes them into `fixtures/`, and the tests here must match every one.
 //!
-//! Input is a graph `{processes, ports, connections}` in the server's response shape, the JSON the editor holds.
+//! Input is a graph `{processes, ports, connections}` in the server's response shape, the JSON the editor holds, with
+//! `nodeExecutors` and `loopPasses` where it has them (docs/architecture/adr/ADR-086-executor-flow-loops.md).
 
 pub mod decimal;
 pub mod graph;
@@ -31,6 +32,7 @@ pub fn published(graph: &serde_json::Value, schema_version: i64) -> serde_json::
         "processes": part("processes"),
         "processIos": part("ports"),
         "connections": part("connections"),
+        "loopPasses": part("loopPasses"),
     })
 }
 

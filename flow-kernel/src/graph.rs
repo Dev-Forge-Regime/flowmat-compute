@@ -1,4 +1,4 @@
-//! A workflow graph as the kernel takes it: `{processes, ports, connections}` in the server's response shape
+//! A workflow graph as the kernel takes it: `{processes, ports, connections, nodeExecutors?}` in the server's response shape
 //! (`ProcessResponse`, `ProcessIoResponse`, `ProcessConnectionResponse`), the JSON the editor holds. Fields are read as
 //! Jackson binds them: a missing field or `null` is none, a scalar given for text is its text.
 
@@ -49,11 +49,21 @@ pub struct Connection {
     pub split_value: Option<Decimal>,
 }
 
+/// A process an executor runs, as far as the check asks (ADR-086 decision 8): what it is and its settings are not read.
+#[derive(Debug, Clone)]
+pub struct NodeExecutor {
+    pub process_id: Option<String>,
+    /// `NONE` or `EXTERNAL`.
+    pub side_effects: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct Graph {
     pub processes: Vec<Process>,
     pub ports: Vec<Port>,
     pub connections: Vec<Connection>,
+    /// Empty for a graph without executors, which is checked as before.
+    pub node_executors: Vec<NodeExecutor>,
 }
 
 impl Graph {
@@ -103,6 +113,13 @@ impl Graph {
                     default_route: node.get("defaultRoute").is_some_and(as_boolean),
                     split_kind: text(node, "splitKind"),
                     split_value: decimal(node, "splitValue"),
+                })
+                .collect(),
+            node_executors: items("nodeExecutors")
+                .iter()
+                .map(|node| NodeExecutor {
+                    process_id: text(node, "processId"),
+                    side_effects: text(node, "sideEffects"),
                 })
                 .collect(),
         }
