@@ -146,8 +146,14 @@ fn follow(runtime: &RunGraph, state: &mut State, first: Passed) -> Result<Option
                 .count()
                 >= runtime.loop_passes()
         {
-            // The loop's pass limit (ADR-045 decision 3): nothing goes on, and what would have is kept on record.
-            let input = match &decision.quantity {
+            // The loop's pass limit (ADR-045 decision 3): nothing goes on, and what would have been sent is kept on
+            // record. It never went along the connection, so none of it is lost: the amount is from before the loss.
+            let sent = decision
+                .loss
+                .as_ref()
+                .map(|loss| &loss.sent)
+                .or(decision.quantity.as_ref());
+            let input = match sent {
                 None => output.clone(),
                 Some(quantity) => with_quantity(output, quantity),
             };

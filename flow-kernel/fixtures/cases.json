@@ -517,6 +517,21 @@
       ],
       "loopPasses": 0
     }},
+    {"id": "loop-limit-loss", "note": "A recycling loop that loses 10% on the way back and reaches its limit (ADR-045 decision 3): loop_limit keeps what would have been sent, before the loss, so what came in is what went out, what was lost and what the limit kept.", "input": {"quantity": 100, "unit": "kg"}, "graph": {
+      "processes": [
+        {"processId": "in", "processName": "Receive", "nodeType": "input"},
+        {"processId": "work", "processName": "Work", "nodeType": "process"},
+        {"processId": "sp", "processName": "Recycle?", "nodeType": "split"},
+        {"processId": "out", "processName": "Done", "nodeType": "output"}
+      ],
+      "ports": [],
+      "connections": [
+        {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "work", "defaultRoute": false},
+        {"connectionId": "c2", "workflowId": "wf", "fromProcessId": "work", "toProcessId": "sp", "defaultRoute": false},
+        {"connectionId": "c3", "workflowId": "wf", "fromProcessId": "sp", "toProcessId": "out", "defaultRoute": false, "splitKind": "share", "splitValue": 20},
+        {"connectionId": "c4", "workflowId": "wf", "fromProcessId": "sp", "toProcessId": "work", "defaultRoute": false, "splitKind": "rest", "lossRate": 0.1}
+      ]
+    }},
     {"id": "empty", "note": "A workflow with nothing in it.", "graph": {
       "processes": [],
       "ports": [],
