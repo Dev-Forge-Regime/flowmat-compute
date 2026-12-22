@@ -20,9 +20,14 @@ FlowMat의 순수 계산을 Rust 라이브러리로 둔 저장소다. 서비스�
 ```bash
 (cd condition-expression && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
 (cd flow-kernel && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked)
-(cd condition-expression && cargo build --locked --release --lib --target wasm32-unknown-unknown && node wasm/check-fixtures.mjs)
-(cd flow-kernel && cargo build --locked --release --lib --target wasm32-unknown-unknown && node wasm/check-fixtures.mjs)
+(cd condition-expression && cargo build --locked --release --lib --target wasm32-unknown-unknown && node wasm/check-fixtures.mjs && node wasm/check-boundary.mjs)
+(cd flow-kernel && cargo build --locked --release --lib --target wasm32-unknown-unknown && node wasm/check-fixtures.mjs && node wasm/check-boundary.mjs)
 ```
+
+- `cargo test`는 고정 입력 대조와 함께 성질 기반 테스트(`tests/*properties.rs`, `proptest`)를 돈다. 아무 입력에서도 panic이 없는지, 십진수가 `BigDecimal`의 자릿수와 반올림을 지키는지, 검사가 나열 순서를 타지 않는지, 돌려 보기가 끝나고 양이 보존되는지를 본다.
+- 성질마다 시도하는 입력 수는 `PROPTEST_CASES`로 정한다. 기본은 256개, CI는 5,000개다. 고친 뒤에는 로컬에서 크게 올려 한 번 돌린다(`PROPTEST_CASES=100000 cargo test --release --locked`).
+- 실패하면 줄인 입력의 씨앗이 테스트 옆 `*.proptest-regressions`에 적힌다. 함께 커밋하면 다음부터 먼저 돈다.
+- `wasm/check-boundary.mjs`는 깨진 UTF-8, 잘린 JSON, 빈 입력, 모양이 틀린 JSON을 WebAssembly 모듈에 넣어 trap 없이 답하는지 본다.
 
 툴체인은 각 크레이트의 `rust-toolchain.toml`(1.97.0, `wasm32-unknown-unknown`)이 정한다.
 
