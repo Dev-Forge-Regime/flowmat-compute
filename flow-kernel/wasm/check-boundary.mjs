@@ -46,6 +46,8 @@ const good = {
     ports: [{ processIoId: 'p', processId: 'c', direction: 'input', quantity: 2.5, unit: 'kg' }],
     connections: [link('1', '시작', 'b', { delayTimeSec: 60 }), link('2', 'b', 'c', { splitKind: 'share', splitValue: 40 }),
       link('3', 'b', 'd', { splitKind: 'rest', lossRate: 0.1 })],
+    nodeExecutors: [{ processId: 'c', sideEffects: 'EXTERNAL' }],
+    loopPasses: 3,
   },
   knownUnits: { kg: 'mass' },
   probes: [{ nodeId: 'b', output: { quantity: 10 } }],

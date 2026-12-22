@@ -1,6 +1,6 @@
 # flowmat-flow-kernel
 
-FlowMat 흐름의 의미를 한 곳에 모을 Rust 크레이트다([ADR-040](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-040-flow-kernel.md)). 포트 호환, 조건식, 검증 31규칙, 경로 계산을 맡는다. 편집기는 WebAssembly로 그리는 즉시 검증하고 돌려 본다. 서버가 쓸지는 4주차에 잰다(결정 6). 그때까지 Java가 정본이다.
+FlowMat 흐름의 의미를 한 곳에 모을 Rust 크레이트다([ADR-040](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-040-flow-kernel.md)). 포트 호환, 조건식, 검증 32규칙, 경로 계산을 맡는다. 편집기는 WebAssembly로 그리는 즉시 검증하고 돌려 본다. 서버가 쓸지는 4주차에 잰다(결정 6). 그때까지 Java가 정본이다.
 
 ## 지금 하는 것
 
@@ -8,7 +8,7 @@ FlowMat 흐름의 의미를 한 곳에 모을 Rust 크레이트다([ADR-040](htt
 
 | 모듈 | Java 원본 | 하는 일 |
 |---|---|---|
-| `validation` | `WorkflowValidationService.check`, `ConnectionContract` | 초안 검증 31규칙. 이슈의 코드·대상·메시지·근거·고치는 법·숨기는 경고·순서가 같다 |
+| `validation` | `WorkflowValidationService.check`, `ConnectionContract` | 초안 검증 32규칙. 이슈의 코드·대상·메시지·근거·고치는 법·숨기는 경고·순서가 같다 |
 | `routing` | `PublishedFlowRunGraphReader`, `FlowRunGraph`, `FlowRunPortContracts` | 발행된 판 읽기(실행할 수 있는 고리, [ADR-045](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-045-closed-loops.md)), 출력 하나가 나가는 연결마다 하는 일(이유·양·손실), 합류에 아직 올 수 있는 연결 수 |
 | `schema` | `PortSchema` | 포트 스키마 읽기와 호환 |
 | `ports` | `ProcessIoServiceImpl.validatePortValues`, `ResourceTypes` | 포트 값과 표준 자원 종류 |
@@ -17,6 +17,7 @@ FlowMat 흐름의 의미를 한 곳에 모을 Rust 크레이트다([ADR-040](htt
 
 - 조건식은 아직 `compute/condition-expression` 크레이트를 경로 의존성으로 쓴다. 이 크레이트로 흡수하는 것은 [월간 계획](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/status/MONTH-PLAN-2026-11-23.md) 2주차 3번이다.
 - 노드 실행 정책(`nodePolicies`)과 실행 바인딩은 경로와 상관없으므로 읽지 않는다.
+- 그래프의 선택 칸 둘(ADR-086 결정 8): `loopPasses`는 고리 한도이고, `nodeExecutors`에서는 `processId`와 `sideEffects`만 읽어 고리 위의 `EXTERNAL` 노드마다 `EXTERNAL_ON_LOOP` 경고를 낸다. 칸이 없으면 전과 같은 답이다.
 
 돌려 보기의 답(`walk.json`의 `expected`, `walk` 모듈):
 
@@ -27,7 +28,7 @@ FlowMat 흐름의 의미를 한 곳에 모을 Rust 크레이트다([ADR-040](htt
   - 단계마다 노드·상태·입력·출력·출처, 거절된 보고(`refused`), 실행 실패.
   - 손실·걸러진 연결·게이트웨이 경로 기록.
 - 커널의 `walk`가 같은 일을 서버 없이 한다. 한 번의 완료는 서버처럼 한꺼번에 일어나고, 거절되면 그 완료는 없던 일이 된다.
-- 고리는 서버처럼 돈다([ADR-045](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-045-closed-loops.md)). 한 바퀴마다 단계가 하나 더 생기고, 고리 위 공정은 10단계까지다. 그다음으로 가는 연결은 `connection_filtered`(`loop_limit`, 가려던 양)로 남는다.
+- 고리는 서버처럼 돈다([ADR-045](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-045-closed-loops.md)). 한 바퀴마다 단계가 하나 더 생기고, 고리 위 공정은 발행된 판의 `loopPasses`단계까지다(없으면 10, [ADR-086](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-086-executor-flow-loops.md) 결정 5). 그다음으로 가는 연결은 `connection_filtered`(`loop_limit`, 가려던 양)로 남는다.
 
 돌려 보기의 시각(`time.json`의 `expected`, `schedule`·`time` 모듈, [ADR-041](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-041-try-it-time.md)):
 
@@ -100,14 +101,14 @@ cargo test
 
 | 파일 | 내용 | 누가 쓰나 |
 |---|---|---|
-| `fixtures/cases.json` | 손으로 고른 그래프 10개: 문제없는 줄·게이트웨이·분할과 합류, 기본 경로 둘, 분할 몫 초과, 스키마 불일치(하나, 둘), 순환, 반올림으로 다 잃는 손실, 빈 흐름. 몇 개는 보낼 출력(`probes`)도 있다 | 사람 |
+| `fixtures/cases.json` | 손으로 고른 그래프 30개(고리와 실행기 포함): 문제없는 줄·게이트웨이·분할과 합류, 기본 경로 둘, 분할 몫 초과, 스키마 불일치(하나, 둘), 순환, 반올림으로 다 잃는 손실, 빈 흐름. 몇 개는 보낼 출력(`probes`)도 있다 | 사람 |
 | `fixtures/validation.json` | 위의 그래프와 고정 시드(`20261123`)로 만든 그래프 160개, 각각에 `WorkflowValidationService`가 낸 답(`errors`, `warnings`, `issues`의 순서·근거·고치는 법·숨기는 경고), 알려진 단위(`context.knownUnits`) | `FlowKernelFixtureTest` |
 | `fixtures/routing.json` | 위의 그래프와 고정 시드(`20261124`)로 만든 그래프 120개, 노드마다 보낼 출력, 실행 그래프(`FlowRunGraph`)의 답 | `FlowKernelRouteFixtureTest` |
-| `fixtures/walk.json` | `routing.json`에서 판으로 읽히는 그래프 98개(지연은 뺀다, 고리 셋 포함)와 입력 하나씩. 서버가 실제로 돌린 그래프 실행의 결과다 | `FlowKernelWalkFixtureTest`(통합 테스트, 약 50초) |
+| `fixtures/walk.json` | `routing.json`에서 판으로 읽히는 그래프 110개(지연은 뺀다, 고리 셋 포함)와 입력 하나씩. 서버가 실제로 돌린 그래프 실행의 결과다 | `FlowKernelWalkFixtureTest`(통합 테스트, 약 50초) |
 | `fixtures/time.json` | `walk.json` 중 원래 그래프에 지연이 있는 67개. 시드(`20261221`)로 만든 시작 시각·구간·설비·인력과, 단계마다 `FlowRunTiming`이 낸 시각 | `FlowKernelTimeFixtureTest`(단위 테스트) |
 
 - 그래프 하나는 `{processes, ports, connections}`이고, 필드 이름은 서버의 공정·포트·연결과 같다. 알려진 단위는 파일의 `context.knownUnits` 하나다. 표준 자원 종류는 커널에 고정한다(`ResourceTypes`와 같은 목록).
-- 백엔드 테스트 `FlowKernelFixtureTest`가 Java의 지금 답이 파일과 같은지, 31규칙이 각각 한 번 이상 걸리는지 본다. 백엔드 CI는 이 폴더가 바뀌어도 돈다.
+- 백엔드 테스트 `FlowKernelFixtureTest`가 Java의 지금 답이 파일과 같은지, 32규칙이 각각 한 번 이상 걸리는지 본다. 백엔드 CI는 이 폴더가 바뀌어도 돈다.
 
 경로 계산의 답(`routing.json`의 `expected`):
 

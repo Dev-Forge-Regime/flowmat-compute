@@ -190,6 +190,15 @@ fn drawn_graph() -> impl Strategy<Value = Json> {
         })
 }
 
+/// What runs some of the processes, one that is not drawn among them.
+fn executors() -> impl Strategy<Value = Vec<Json>> {
+    let effects = words(&["EXTERNAL", "NONE"]);
+    prop::collection::vec(
+        object(vec![("processId", words(&NODES)), ("sideEffects", effects)]),
+        0..4,
+    )
+}
+
 /// A graph that usually reads as a revision: every connection joins two drawn nodes, through their ports or not, with
 /// numbers in range. Gateways, loops, schemas, rules and capacities still refuse some outputs on the way.
 fn loose_graph() -> impl Strategy<Value = Json> {
@@ -221,7 +230,8 @@ fn loose_graph() -> impl Strategy<Value = Json> {
             prop::option::weighted(0.1, 1i64..60),
         ),
     );
-    (prop::collection::vec(node, 1..6), prop::collection::vec(connection, 0..8)).prop_map(|(nodes, drawn)| {
+    let passes = prop::option::weighted(0.3, 1i64..13);
+    (prop::collection::vec(node, 1..6), prop::collection::vec(connection, 0..8), passes, executors()).prop_map(|(nodes, drawn, passes, executors)| {
         let schemas = [
             Json::Null,
             json!({"type": "object"}),
@@ -257,7 +267,8 @@ fn loose_graph() -> impl Strategy<Value = Json> {
                 "splitKind": split.then_some(share.0), "splitValue": split.then(|| number(share.1)),
             }));
         }
-        json!({"processes": processes, "ports": ports, "connections": connections})
+        json!({"processes": processes, "ports": ports, "connections": connections, "loopPasses": passes,
+            "nodeExecutors": executors})
     })
 }
 
@@ -492,8 +503,10 @@ fn share(hundredths: u32) -> Json {
 }
 
 /// How many steps a process on a loop may have when this graph runs.
-fn pass_limit(_graph: &Json) -> usize {
-    MAX_PASSES
+fn pass_limit(graph: &Json) -> usize {
+    graph["loopPasses"]
+        .as_u64()
+        .map_or(MAX_PASSES, |passes| passes as usize)
 }
 
 /// Every step's place, the statuses and the pass limit of a tried flow.
@@ -589,10 +602,14 @@ fn shuffled_graph() -> impl Strategy<Value = (Json, Json)> {
         let part = |name: &str| Just(graph[name].as_array().expect("a list").clone()).prop_shuffle();
         let parts = (part("processes"), part("ports"), part("connections"));
         (Just(graph), parts).prop_map(|(graph, (processes, ports, connections))| {
-            (
-                graph,
-                json!({"processes": processes, "ports": ports, "connections": connections}),
-            )
+            let mut shuffled = graph.clone();
+            shuffled["processes"] = processes.into();
+            shuffled["ports"] = ports.into();
+            shuffled["connections"] = connections.into();
+            if let Some(executors) = shuffled.get_mut("nodeExecutors").and_then(Json::as_array_mut) {
+                executors.reverse();
+            }
+            (graph, shuffled)
         })
     })
 }
@@ -656,8 +673,16 @@ proptest! {
     /// Nothing appears and nothing vanishes: the quantity that starts is what the last steps have, what was lost on the way
     /// and what stopped at a loop's limit.
     #[test]
-    fn a_runnable_flow_keeps_its_quantity(flow in flow(), hundredths in 0u32..10_000_000, (start, time) in any_time()) {
-        let graph = Drawing::of(&flow);
+    fn a_runnable_flow_keeps_its_quantity(
+        flow in flow(),
+        passes in prop::option::of(1i64..13),
+        hundredths in 0u32..10_000_000,
+        (start, time) in any_time(),
+    ) {
+        let mut graph = Drawing::of(&flow);
+        if let Some(passes) = passes {
+            graph["loopPasses"] = json!(passes);
+        }
         let check = validate(&Graph::from_json(&graph), &units());
         prop_assert_eq!(&check["errors"], &json!(0), "{}", check);
         let runtime = match RunGraph::read(&published(&graph, 3)) {
@@ -688,6 +713,46 @@ proptest! {
             }
         }
         prop_assert!(total.compare(&decimal(&quantity)).is_eq(), "{} of {}", total.plain(), quantity);
+    }
+
+    /// Only what has an effect outside and can come round again is warned about, once each, in the order drawn.
+    #[test]
+    fn external_executors_on_loops_are_warned_about(flow in flow(), external in prop::collection::vec(any::<bool>(), 64)) {
+        let mut graph = Drawing::of(&flow);
+        let nodes: Vec<String> = graph["processes"].as_array().expect("processes").iter()
+            .map(|process| process["processId"].as_str().expect("an id").to_string()).collect();
+        let has_effect = |index: usize| external[index % external.len()];
+        graph["nodeExecutors"] = nodes.iter().enumerate().rev().map(|(index, node)| {
+            json!({"processId": node, "sideEffects": if has_effect(index) { "EXTERNAL" } else { "NONE" }})
+        }).collect();
+        let runtime = RunGraph::read(&published(&graph, 3)).expect("a runnable flow reads");
+        let expected: Vec<&str> = nodes.iter().enumerate()
+            .filter(|(index, node)| has_effect(*index) && runtime.on_loop(node))
+            .map(|(_, node)| node.as_str()).collect();
+        let answer = validate(&Graph::from_json(&graph), &units());
+        let warned: Vec<&str> = answer["issues"].as_array().expect("issues").iter()
+            .filter(|issue| issue["code"] == "EXTERNAL_ON_LOOP")
+            .map(|issue| issue["processId"].as_str().expect("an id")).collect();
+        prop_assert_eq!(warned, expected);
+    }
+
+    /// The limit is a whole number of at least 1 that fits a Java int, or not there.
+    #[test]
+    fn a_pass_limit_is_read_or_refused(passes in prop_oneof![
+        any_json(), any::<i64>().prop_map(Json::from), (-2i64..20).prop_map(Json::from), Just(json!(i64::from(i32::MAX) + 1)),
+    ]) {
+        let graph = json!({"processes": [{"processId": "a"}], "connections": [], "loopPasses": passes});
+        let wanted = match &passes {
+            Json::Null => Some(MAX_PASSES as i64),
+            passes => passes.as_i64().filter(|passes| (1..=i64::from(i32::MAX)).contains(passes)),
+        };
+        let mut revision = published(&graph, 3);
+        revision["processIos"] = json!([]);
+        match (RunGraph::read(&revision), wanted) {
+            (Ok(runtime), Some(wanted)) => prop_assert_eq!(runtime.loop_passes() as i64, wanted),
+            (Err(refusal), None) => prop_assert_eq!(refusal.message, "Published revision has an invalid loopPasses."),
+            (read, _) => return Err(TestCaseError::fail(format!("{passes}: {:?}", read.map(|runtime| runtime.loop_passes())))),
+        }
     }
 
     #[test]
