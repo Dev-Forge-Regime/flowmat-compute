@@ -369,9 +369,10 @@ enum Flow {
         then: Box<Flow>,
         other: Box<Flow>,
     },
-    /// `back` hundredths of a percent go round again; all of it when `always`.
+    /// `back` hundredths of a percent go round again, less `lost` ten-thousandths on the way; all of it when `always`.
     Loop {
         back: u32,
+        lost: u32,
         always: bool,
         next: Box<Flow>,
     },
@@ -389,8 +390,8 @@ fn flow() -> impl Strategy<Value = Flow> {
             2 => (prop::collection::vec((0u32..5_000, 0u32..10_000), 1..3), next())
                 .prop_map(|(shares, next)| Flow::Meet(shares, next)),
             1 => (0u32..50, next(), next()).prop_map(|(above, then, other)| Flow::Choose { above, then, other }),
-            1 => (0u32..10_000, prop::bool::weighted(0.2), next())
-                .prop_map(|(back, always, next)| Flow::Loop { back, always, next }),
+            1 => (0u32..10_000, 0u32..10_000, prop::bool::weighted(0.2), next())
+                .prop_map(|(back, lost, always, next)| Flow::Loop { back, lost, always, next }),
         ]
     })
 }
@@ -435,10 +436,7 @@ impl Drawing {
                 self.connect(from, &step, fields);
                 let mut out = json!({"delayTimeSec": number(&format!("{}.{:02}", delay / 100, delay % 100)),
                     "delayBasis": if *working { "working" } else { "all" }});
-                // A pass limit keeps what would have arrived, not what would have been lost, so none is lost into a loop.
-                if !matches!(**next, Flow::Loop { .. }) {
-                    out["lossRate"] = number(&format!("0.{loss:04}"));
-                }
+                out["lossRate"] = number(&format!("0.{loss:04}"));
                 self.draw(&step, out, next);
             }
             Flow::Split(shares, rest) => {
@@ -473,17 +471,29 @@ impl Drawing {
                 self.draw(&choose, json!({"conditionExpr": format!("quantity > {above}")}), then);
                 self.draw(&choose, json!({"defaultRoute": true}), other);
             }
-            Flow::Loop { back, always, next } => {
+            Flow::Loop {
+                back,
+                lost,
+                always,
+                next,
+            } => {
+                let lost = number(&format!("0.{lost:04}"));
                 let work = self.node("process");
                 fields["priority"] = json!(0);
                 self.connect(from, &work, fields);
                 let gate = self.node(if *always { "exclusive" } else { "split" });
                 self.connect(&work, &gate, json!({}));
                 if *always {
-                    self.connect(&gate, &work, json!({"conditionExpr": "quantity >= 0"}));
+                    self.connect(
+                        &gate,
+                        &work,
+                        json!({"conditionExpr": "quantity >= 0", "lossRate": lost}),
+                    );
                     self.draw(&gate, json!({"defaultRoute": true}), next);
                 } else {
-                    self.connect(&gate, &work, share(*back));
+                    let mut again = share(*back);
+                    again["lossRate"] = lost;
+                    self.connect(&gate, &work, again);
                     self.draw(&gate, json!({"splitKind": "rest"}), next);
                 }
             }
