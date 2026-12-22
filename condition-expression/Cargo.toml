@@ -13,3 +13,7 @@ crate-type = ["rlib", "cdylib"]
 [dependencies]
 # arbitrary_precision keeps a number's text, so a snapshot's 12345678901234567890.123 stays exact as it does in Java.
 serde_json = { version = "1", features = ["arbitrary_precision"] }
+
+[dev-dependencies]
+# Property tests (tests/*properties.rs). Never linked into the library or the WebAssembly module.
+proptest = { version = "1", default-features = false, features = ["std"] }

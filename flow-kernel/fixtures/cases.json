@@ -1,5 +1,5 @@
 {
-  "about": "Hand-picked graphs for the flow kernel (ADR-040 decision 5), some with outputs to route (probes) besides the seeded ones. Each is a whole workflow as the kernel takes it, in the server's response shape (ProcessResponse, ProcessIoResponse, ProcessConnectionResponse). FlowKernelFixtureTest and FlowKernelRouteFixtureTest put Java's answers for each ahead of the seeded graphs.",
+  "about": "Hand-picked graphs for the flow kernel (ADR-040 decision 5), some with outputs to route (probes) besides the seeded ones or with the input their walk starts with (input). Each is a whole workflow as the kernel takes it, in the server's response shape (ProcessResponse, ProcessIoResponse, ProcessConnectionResponse), where it matters with its nodeExecutors (processId, sideEffects) and the loopPasses its revision is pinned to (ADR-086). FlowKernelFixtureTest and FlowKernelRouteFixtureTest put Java's answers for each ahead of the seeded graphs.",
   "cases": [
     {"id": "clean-line", "note": "Input → process → Output with matching ports: nothing to report.", "graph": {
       "processes": [
@@ -357,6 +357,179 @@
       "connections": [
         {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "new", "toProcessId": "old_end", "fromIoId": "new_o", "toIoId": "old_end_i", "defaultRoute": false},
         {"connectionId": "c2", "workflowId": "wf", "fromProcessId": "old", "toProcessId": "new_end", "fromIoId": "old_o", "toIoId": "new_end_i", "defaultRoute": false}
+      ]
+    }},
+    {"id": "executor-loop-external", "note": "A loop through a node whose executor has an external effect (ADR-086 decision 4): a warning on that node, and the workflow still publishes.", "graph": {
+      "processes": [
+        {"processId": "in", "processName": "Receive", "nodeType": "input"},
+        {"processId": "ask", "processName": "Ask the device", "nodeType": "process"},
+        {"processId": "gw", "processName": "Ready?", "nodeType": "exclusive"},
+        {"processId": "out", "processName": "Done", "nodeType": "output"}
+      ],
+      "ports": [],
+      "connections": [
+        {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "ask", "defaultRoute": false},
+        {"connectionId": "c2", "workflowId": "wf", "fromProcessId": "ask", "toProcessId": "gw", "defaultRoute": false},
+        {"connectionId": "c3", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "out", "defaultRoute": false, "priority": 1, "conditionExpr": "quantity > 100"},
+        {"connectionId": "c4", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "ask", "defaultRoute": true, "priority": 9}
+      ],
+      "nodeExecutors": [
+        {"processId": "ask", "sideEffects": "EXTERNAL"}
+      ]
+    }},
+    {"id": "executor-loop-none", "note": "The same loop with an executor without side effects: no EXTERNAL_ON_LOOP.", "graph": {
+      "processes": [
+        {"processId": "in", "processName": "Receive", "nodeType": "input"},
+        {"processId": "ask", "processName": "Ask the device", "nodeType": "process"},
+        {"processId": "gw", "processName": "Ready?", "nodeType": "exclusive"},
+        {"processId": "out", "processName": "Done", "nodeType": "output"}
+      ],
+      "ports": [],
+      "connections": [
+        {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "ask", "defaultRoute": false},
+        {"connectionId": "c2", "workflowId": "wf", "fromProcessId": "ask", "toProcessId": "gw", "defaultRoute": false},
+        {"connectionId": "c3", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "out", "defaultRoute": false, "priority": 1, "conditionExpr": "quantity > 100"},
+        {"connectionId": "c4", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "ask", "defaultRoute": true, "priority": 9}
+      ],
+      "nodeExecutors": [
+        {"processId": "ask", "sideEffects": "NONE"}
+      ]
+    }},
+    {"id": "executor-off-loop-external", "note": "An executor with an external effect before and after a loop, not on it: no EXTERNAL_ON_LOOP.", "graph": {
+      "processes": [
+        {"processId": "in", "processName": "Receive", "nodeType": "input"},
+        {"processId": "ask", "processName": "Ask the device", "nodeType": "process"},
+        {"processId": "gw", "processName": "Ready?", "nodeType": "exclusive"},
+        {"processId": "out", "processName": "Done", "nodeType": "output"}
+      ],
+      "ports": [],
+      "connections": [
+        {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "ask", "defaultRoute": false},
+        {"connectionId": "c2", "workflowId": "wf", "fromProcessId": "ask", "toProcessId": "gw", "defaultRoute": false},
+        {"connectionId": "c3", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "out", "defaultRoute": false, "priority": 1, "conditionExpr": "quantity > 100"},
+        {"connectionId": "c4", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "ask", "defaultRoute": true, "priority": 9}
+      ],
+      "nodeExecutors": [
+        {"processId": "in", "sideEffects": "EXTERNAL"},
+        {"processId": "out", "sideEffects": "EXTERNAL"},
+        {"processId": "ask", "sideEffects": "NONE"}
+      ]
+    }},
+    {"id": "executor-loop-no-way-out", "note": "Two executor nodes feeding each other without a gateway: CYCLE, as for any loop that cannot run (ADR-086 decision 1), and the one with an external effect is named too.", "graph": {
+      "processes": [
+        {"processId": "in", "processName": "Receive", "nodeType": "input"},
+        {"processId": "bake", "processName": "Bake", "nodeType": "process"},
+        {"processId": "test", "processName": "Test", "nodeType": "process"},
+        {"processId": "out", "processName": "Done", "nodeType": "output"}
+      ],
+      "ports": [],
+      "connections": [
+        {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "bake", "defaultRoute": false},
+        {"connectionId": "c2", "workflowId": "wf", "fromProcessId": "bake", "toProcessId": "test", "defaultRoute": false},
+        {"connectionId": "c3", "workflowId": "wf", "fromProcessId": "test", "toProcessId": "bake", "defaultRoute": false},
+        {"connectionId": "c4", "workflowId": "wf", "fromProcessId": "test", "toProcessId": "out", "defaultRoute": false}
+      ],
+      "nodeExecutors": [
+        {"processId": "bake", "sideEffects": "EXTERNAL"},
+        {"processId": "test", "sideEffects": "NONE"}
+      ]
+    }},
+    {"id": "executor-loop-exit", "note": "A loop left on its third pass (ADR-086 decision 1): half is lost on the way back, and the Exclusive gateway lets less than 3 kg out.", "input": {"quantity": 10, "unit": "kg", "attrs": {"grade": 3}}, "graph": {
+      "processes": [
+        {"processId": "in", "processName": "Receive", "nodeType": "input"},
+        {"processId": "ask", "processName": "Ask the device", "nodeType": "process"},
+        {"processId": "gw", "processName": "Ready?", "nodeType": "exclusive"},
+        {"processId": "out", "processName": "Done", "nodeType": "output"}
+      ],
+      "ports": [],
+      "connections": [
+        {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "ask", "defaultRoute": false},
+        {"connectionId": "c2", "workflowId": "wf", "fromProcessId": "ask", "toProcessId": "gw", "defaultRoute": false},
+        {"connectionId": "c3", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "out", "defaultRoute": false, "priority": 1, "conditionExpr": "quantity < 3"},
+        {"connectionId": "c4", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "ask", "defaultRoute": true, "priority": 9, "lossRate": 0.5}
+      ],
+      "nodeExecutors": [
+        {"processId": "ask", "sideEffects": "NONE"}
+      ]
+    }},
+    {"id": "executor-loop-limit", "note": "A loop through an executor node that never converges (ADR-086 decision 2): the connection to the 11th pass is filtered with loop_limit and the run still finishes.", "input": {"quantity": 10, "unit": "kg", "attrs": {"grade": 3}}, "graph": {
+      "processes": [
+        {"processId": "in", "processName": "Receive", "nodeType": "input"},
+        {"processId": "ask", "processName": "Ask the device", "nodeType": "process"},
+        {"processId": "gw", "processName": "Ready?", "nodeType": "exclusive"},
+        {"processId": "out", "processName": "Done", "nodeType": "output"}
+      ],
+      "ports": [],
+      "connections": [
+        {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "ask", "defaultRoute": false},
+        {"connectionId": "c2", "workflowId": "wf", "fromProcessId": "ask", "toProcessId": "gw", "defaultRoute": false},
+        {"connectionId": "c3", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "out", "defaultRoute": false, "priority": 1, "conditionExpr": "quantity > 100"},
+        {"connectionId": "c4", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "ask", "defaultRoute": true, "priority": 9}
+      ],
+      "nodeExecutors": [
+        {"processId": "ask", "sideEffects": "NONE"}
+      ]
+    }},
+    {"id": "loop-passes-pinned", "note": "The same loop in a revision pinned to 3 passes (ADR-086 decision 5): loop_limit after the third.", "input": {"quantity": 10, "unit": "kg", "attrs": {"grade": 3}}, "graph": {
+      "processes": [
+        {"processId": "in", "processName": "Receive", "nodeType": "input"},
+        {"processId": "ask", "processName": "Ask the device", "nodeType": "process"},
+        {"processId": "gw", "processName": "Ready?", "nodeType": "exclusive"},
+        {"processId": "out", "processName": "Done", "nodeType": "output"}
+      ],
+      "ports": [],
+      "connections": [
+        {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "ask", "defaultRoute": false},
+        {"connectionId": "c2", "workflowId": "wf", "fromProcessId": "ask", "toProcessId": "gw", "defaultRoute": false},
+        {"connectionId": "c3", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "out", "defaultRoute": false, "priority": 1, "conditionExpr": "quantity > 100"},
+        {"connectionId": "c4", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "ask", "defaultRoute": true, "priority": 9}
+      ],
+      "loopPasses": 3
+    }},
+    {"id": "loop-passes-absent", "note": "The same loop in a revision without loopPasses, as published before ADR-086: 10 passes.", "input": {"quantity": 10, "unit": "kg", "attrs": {"grade": 3}}, "graph": {
+      "processes": [
+        {"processId": "in", "processName": "Receive", "nodeType": "input"},
+        {"processId": "ask", "processName": "Ask the device", "nodeType": "process"},
+        {"processId": "gw", "processName": "Ready?", "nodeType": "exclusive"},
+        {"processId": "out", "processName": "Done", "nodeType": "output"}
+      ],
+      "ports": [],
+      "connections": [
+        {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "ask", "defaultRoute": false},
+        {"connectionId": "c2", "workflowId": "wf", "fromProcessId": "ask", "toProcessId": "gw", "defaultRoute": false},
+        {"connectionId": "c3", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "out", "defaultRoute": false, "priority": 1, "conditionExpr": "quantity > 100"},
+        {"connectionId": "c4", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "ask", "defaultRoute": true, "priority": 9}
+      ]
+    }},
+    {"id": "loop-passes-invalid", "note": "A revision whose loopPasses is not a positive integer cannot run.", "graph": {
+      "processes": [
+        {"processId": "in", "processName": "Receive", "nodeType": "input"},
+        {"processId": "ask", "processName": "Ask the device", "nodeType": "process"},
+        {"processId": "gw", "processName": "Ready?", "nodeType": "exclusive"},
+        {"processId": "out", "processName": "Done", "nodeType": "output"}
+      ],
+      "ports": [],
+      "connections": [
+        {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "ask", "defaultRoute": false},
+        {"connectionId": "c2", "workflowId": "wf", "fromProcessId": "ask", "toProcessId": "gw", "defaultRoute": false},
+        {"connectionId": "c3", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "out", "defaultRoute": false, "priority": 1, "conditionExpr": "quantity > 100"},
+        {"connectionId": "c4", "workflowId": "wf", "fromProcessId": "gw", "toProcessId": "ask", "defaultRoute": true, "priority": 9}
+      ],
+      "loopPasses": 0
+    }},
+    {"id": "loop-limit-loss", "note": "A recycling loop that loses 10% on the way back and reaches its limit (ADR-045 decision 3): loop_limit keeps what would have been sent, before the loss, so what came in is what went out, what was lost and what the limit kept.", "input": {"quantity": 100, "unit": "kg"}, "graph": {
+      "processes": [
+        {"processId": "in", "processName": "Receive", "nodeType": "input"},
+        {"processId": "work", "processName": "Work", "nodeType": "process"},
+        {"processId": "sp", "processName": "Recycle?", "nodeType": "split"},
+        {"processId": "out", "processName": "Done", "nodeType": "output"}
+      ],
+      "ports": [],
+      "connections": [
+        {"connectionId": "c1", "workflowId": "wf", "fromProcessId": "in", "toProcessId": "work", "defaultRoute": false},
+        {"connectionId": "c2", "workflowId": "wf", "fromProcessId": "work", "toProcessId": "sp", "defaultRoute": false},
+        {"connectionId": "c3", "workflowId": "wf", "fromProcessId": "sp", "toProcessId": "out", "defaultRoute": false, "splitKind": "share", "splitValue": 20},
+        {"connectionId": "c4", "workflowId": "wf", "fromProcessId": "sp", "toProcessId": "work", "defaultRoute": false, "splitKind": "rest", "lossRate": 0.1}
       ]
     }},
     {"id": "empty", "note": "A workflow with nothing in it.", "graph": {

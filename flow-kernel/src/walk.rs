@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use serde_json::{Map, Value as Json, json};
 
 use crate::decimal::Decimal;
-use crate::routing::{Decision, MAX_PASSES, Refusal, RunGraph, with_quantity};
+use crate::routing::{Decision, Refusal, RunGraph, require_computable, with_quantity};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Status {
@@ -104,20 +104,39 @@ fn complete(runtime: &RunGraph, state: &mut State, step: usize, output: Json) ->
     let decisions = runtime.preview(&state.steps[step].node, &output)?;
     state.steps[step].status = Status::Completed;
     state.steps[step].output = Some(output.clone());
-    if let Some(failure) = follow(runtime, state, step, &decisions, &output)? {
+    if let Some(failure) = follow(runtime, state, Passed::new(step, decisions, output))? {
         return Ok(Some(failure));
     }
     settle(runtime, state)
 }
 
-fn follow(
-    runtime: &RunGraph,
-    state: &mut State,
-    source: usize,
-    decisions: &[Decision],
-    output: &Json,
-) -> Result<Option<Failure>, Refusal> {
-    for decision in decisions {
+/// A finished step and what its output still does on its outgoing connections.
+struct Passed {
+    step: usize,
+    decisions: std::vec::IntoIter<Decision>,
+    output: Json,
+}
+
+impl Passed {
+    fn new(step: usize, decisions: Vec<Decision>, output: Json) -> Passed {
+        Passed {
+            step,
+            decisions: decisions.into_iter(),
+            output,
+        }
+    }
+}
+
+/// Sends a step's output along its connections. A gateway on the way passes before the next connection is looked at, as
+/// the server's calls do, but on a list of its own: a long line of gateways would overflow the stack.
+fn follow(runtime: &RunGraph, state: &mut State, first: Passed) -> Result<Option<Failure>, Refusal> {
+    let mut passing = vec![first];
+    while let Some(passed) = passing.last_mut() {
+        let Some(decision) = passed.decisions.next() else {
+            passing.pop();
+            continue;
+        };
+        let (source, output, decision) = (passed.step, &passed.output, &decision);
         if decision.will_route
             && runtime.on_loop(&decision.target_node_id)
             && state
@@ -125,10 +144,16 @@ fn follow(
                 .iter()
                 .filter(|step| step.node == decision.target_node_id)
                 .count()
-                >= MAX_PASSES
+                >= runtime.loop_passes()
         {
-            // The loop's pass limit (ADR-045 decision 3): nothing goes on, and what would have is kept on record.
-            let input = match &decision.quantity {
+            // The loop's pass limit (ADR-045 decision 3): nothing goes on, and what would have been sent is kept on
+            // record. It never went along the connection, so none of it is lost: the amount is from before the loss.
+            let sent = decision
+                .loss
+                .as_ref()
+                .map(|loss| &loss.sent)
+                .or(decision.quantity.as_ref());
+            let input = match sent {
                 None => output.clone(),
                 Some(quantity) => with_quantity(output, quantity),
             };
@@ -193,17 +218,19 @@ fn follow(
             refusal: None,
         });
         let created = state.steps.len() - 1;
-        if (runtime.is_exclusive(&decision.target_node_id) || runtime.is_split(&decision.target_node_id))
-            && let Some(failure) = pass(runtime, state, created)?
-        {
-            return Ok(Some(failure));
+        if runtime.is_exclusive(&decision.target_node_id) || runtime.is_split(&decision.target_node_id) {
+            match pass(runtime, state, created)? {
+                Ok(gateway) => passing.push(gateway),
+                Err(failure) => return Ok(Some(failure)),
+            }
         }
     }
     Ok(None)
 }
 
-/// An Exclusive or Split gateway, passed at once by the system with what it received.
-fn pass(runtime: &RunGraph, state: &mut State, step: usize) -> Result<Option<Failure>, Refusal> {
+/// An Exclusive or Split gateway, passed at once by the system with what it received: what is left to send on, or why
+/// the run fails.
+fn pass(runtime: &RunGraph, state: &mut State, step: usize) -> Result<Result<Passed, Failure>, Refusal> {
     let node = state.steps[step].node.clone();
     let input = state.steps[step].input.clone();
     let split = runtime.is_split(&node);
@@ -225,11 +252,11 @@ fn pass(runtime: &RunGraph, state: &mut State, step: usize) -> Result<Option<Fai
                 "reason": decision.reason});
             event(state, step, "connection_filtered", payload);
         }
-        return Ok(Some(failure));
+        return Ok(Err(failure));
     }
     state.steps[step].status = Status::Completed;
     state.steps[step].output = Some(input.clone());
-    follow(runtime, state, step, &decisions, &input)
+    Ok(Ok(Passed::new(step, decisions, input)))
 }
 
 /// One branch reaching a Join: its step is made on the first arrival and waits.
@@ -280,7 +307,7 @@ fn settle(runtime: &RunGraph, state: &mut State) -> Result<Option<Failure>, Refu
         let decisions = runtime.preview(&state.steps[join].node, &input)?;
         state.steps[join].status = Status::Completed;
         state.steps[join].output = Some(input.clone());
-        if let Some(failure) = follow(runtime, state, join, &decisions, &input)? {
+        if let Some(failure) = follow(runtime, state, Passed::new(join, decisions, input))? {
             return Ok(Some(failure));
         }
     }
@@ -321,7 +348,10 @@ fn merged(runtime: &RunGraph, state: &State, join: usize) -> Result<Json, Refusa
         arrivals.push(Json::Object(arrival));
         match output.get("quantity") {
             Some(Json::Number(quantity)) => match Decimal::parse(&quantity.to_string()) {
-                Some(quantity) => total = total.add(&quantity),
+                Some(quantity) => {
+                    require_computable(&quantity)?;
+                    total = total.add(&quantity);
+                }
                 None => summable = false,
             },
             _ => summable = false,

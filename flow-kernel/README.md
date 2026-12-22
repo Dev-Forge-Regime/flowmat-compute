@@ -1,6 +1,6 @@
 # flowmat-flow-kernel
 
-FlowMat 흐름의 의미를 한 곳에 모을 Rust 크레이트다([ADR-040](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-040-flow-kernel.md)). 포트 호환, 조건식, 검증 31규칙, 경로 계산을 맡는다. 편집기는 WebAssembly로 그리는 즉시 검증하고 돌려 본다. 서버가 쓸지는 4주차에 잰다(결정 6). 그때까지 Java가 정본이다.
+FlowMat 흐름의 의미를 한 곳에 모을 Rust 크레이트다([ADR-040](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-040-flow-kernel.md)). 포트 호환, 조건식, 검증 32규칙, 경로 계산을 맡는다. 편집기는 WebAssembly로 그리는 즉시 검증하고 돌려 본다. 서버가 쓸지는 4주차에 잰다(결정 6). 그때까지 Java가 정본이다.
 
 ## 지금 하는 것
 
@@ -8,7 +8,7 @@ FlowMat 흐름의 의미를 한 곳에 모을 Rust 크레이트다([ADR-040](htt
 
 | 모듈 | Java 원본 | 하는 일 |
 |---|---|---|
-| `validation` | `WorkflowValidationService.check`, `ConnectionContract` | 초안 검증 31규칙. 이슈의 코드·대상·메시지·근거·고치는 법·숨기는 경고·순서가 같다 |
+| `validation` | `WorkflowValidationService.check`, `ConnectionContract` | 초안 검증 32규칙. 이슈의 코드·대상·메시지·근거·고치는 법·숨기는 경고·순서가 같다 |
 | `routing` | `PublishedFlowRunGraphReader`, `FlowRunGraph`, `FlowRunPortContracts` | 발행된 판 읽기(실행할 수 있는 고리, [ADR-045](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-045-closed-loops.md)), 출력 하나가 나가는 연결마다 하는 일(이유·양·손실), 합류에 아직 올 수 있는 연결 수 |
 | `schema` | `PortSchema` | 포트 스키마 읽기와 호환 |
 | `ports` | `ProcessIoServiceImpl.validatePortValues`, `ResourceTypes` | 포트 값과 표준 자원 종류 |
@@ -17,6 +17,7 @@ FlowMat 흐름의 의미를 한 곳에 모을 Rust 크레이트다([ADR-040](htt
 
 - 조건식은 아직 `compute/condition-expression` 크레이트를 경로 의존성으로 쓴다. 이 크레이트로 흡수하는 것은 [월간 계획](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/status/MONTH-PLAN-2026-11-23.md) 2주차 3번이다.
 - 노드 실행 정책(`nodePolicies`)과 실행 바인딩은 경로와 상관없으므로 읽지 않는다.
+- 그래프의 선택 칸 둘(ADR-086 결정 8): `loopPasses`는 고리 한도이고, `nodeExecutors`에서는 `processId`와 `sideEffects`만 읽어 고리 위의 `EXTERNAL` 노드마다 `EXTERNAL_ON_LOOP` 경고를 낸다. 칸이 없으면 전과 같은 답이다.
 
 돌려 보기의 답(`walk.json`의 `expected`, `walk` 모듈):
 
@@ -27,7 +28,7 @@ FlowMat 흐름의 의미를 한 곳에 모을 Rust 크레이트다([ADR-040](htt
   - 단계마다 노드·상태·입력·출력·출처, 거절된 보고(`refused`), 실행 실패.
   - 손실·걸러진 연결·게이트웨이 경로 기록.
 - 커널의 `walk`가 같은 일을 서버 없이 한다. 한 번의 완료는 서버처럼 한꺼번에 일어나고, 거절되면 그 완료는 없던 일이 된다.
-- 고리는 서버처럼 돈다([ADR-045](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-045-closed-loops.md)). 한 바퀴마다 단계가 하나 더 생기고, 고리 위 공정은 10단계까지다. 그다음으로 가는 연결은 `connection_filtered`(`loop_limit`, 가려던 양)로 남는다.
+- 고리는 서버처럼 돈다([ADR-045](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-045-closed-loops.md)). 한 바퀴마다 단계가 하나 더 생기고, 고리 위 공정은 발행된 판의 `loopPasses`단계까지다(없으면 10, [ADR-086](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-086-executor-flow-loops.md) 결정 5). 그다음으로 가는 연결은 `connection_filtered`(`loop_limit`, 그 연결의 손실을 빼기 전의 가려던 양)로 남는다.
 
 돌려 보기의 시각(`time.json`의 `expected`, `schedule`·`time` 모듈, [ADR-041](https://github.com/Dev-Forge-Regime/FlowMat/blob/main/docs/architecture/adr/ADR-041-try-it-time.md)):
 
@@ -86,18 +87,28 @@ cd compute/flow-kernel
 cargo test
 ```
 
+## Java와 다른 곳
+
+고정 입력과 성질 기반 테스트로 찾은 것이다. 모두 서버가 저장하는 값의 범위 밖이거나 사람이 그릴 법하지 않은 흐름이라 그대로 둔다. 바꾸려면 Java를 먼저 정한다.
+
+- **아주 큰 지연.** 9,223,372,037초부터 Java는 나노초가 `long`을 넘쳐 지연이 음수가 되기도 한다. 커널은 넘치지 않고, `Instant`가 담는 마지막 시각에서 멈춘다. 저장되는 지연은 `numeric(10,2)`라 여기에 닿지 않는다.
+- **시각 읽기.** 커널은 `+99:99` 같은 시차도 읽고 Java는 거절한다(±18:00까지). `+09`, 소문자 `t`·`z`, 네 자리가 넘는 연도는 Java만 읽는다. 서버는 `2026-12-21T09:00:00+09:00` 꼴로만 보낸다.
+- **자리가 아주 많은 수.** `1e1000000`보다 큰 지수(음수 쪽도)는 비교하고 넘겨주기만 하고, 계산해야 하면 500으로 거절한다. Java는 `1e10000000`을 약 10초 걸려 계산하고, `1e999999999`에서는 `ArithmeticException`이다.
+
+돌려 보기의 단계 수에는 상한이 없다. 합류 없이 갈래가 둘인 공정이 이어지면 단계가 갈 때마다 두 배가 된다(서버도 같다). 12번이면 8,191단계이고 WebAssembly에서 30초 남짓 걸린다.
+
 ## 고정 입력
 
 | 파일 | 내용 | 누가 쓰나 |
 |---|---|---|
-| `fixtures/cases.json` | 손으로 고른 그래프 10개: 문제없는 줄·게이트웨이·분할과 합류, 기본 경로 둘, 분할 몫 초과, 스키마 불일치(하나, 둘), 순환, 반올림으로 다 잃는 손실, 빈 흐름. 몇 개는 보낼 출력(`probes`)도 있다 | 사람 |
+| `fixtures/cases.json` | 손으로 고른 그래프 31개(고리와 실행기 포함): 문제없는 줄·게이트웨이·분할과 합류, 기본 경로 둘, 분할 몫 초과, 스키마 불일치(하나, 둘), 순환, 반올림으로 다 잃는 손실, 빈 흐름. 몇 개는 보낼 출력(`probes`)도 있다 | 사람 |
 | `fixtures/validation.json` | 위의 그래프와 고정 시드(`20261123`)로 만든 그래프 160개, 각각에 `WorkflowValidationService`가 낸 답(`errors`, `warnings`, `issues`의 순서·근거·고치는 법·숨기는 경고), 알려진 단위(`context.knownUnits`) | `FlowKernelFixtureTest` |
 | `fixtures/routing.json` | 위의 그래프와 고정 시드(`20261124`)로 만든 그래프 120개, 노드마다 보낼 출력, 실행 그래프(`FlowRunGraph`)의 답 | `FlowKernelRouteFixtureTest` |
-| `fixtures/walk.json` | `routing.json`에서 판으로 읽히는 그래프 98개(지연은 뺀다, 고리 셋 포함)와 입력 하나씩. 서버가 실제로 돌린 그래프 실행의 결과다 | `FlowKernelWalkFixtureTest`(통합 테스트, 약 50초) |
+| `fixtures/walk.json` | `routing.json`에서 판으로 읽히는 그래프 111개(지연은 뺀다, 고리 셋 포함)와 입력 하나씩. 서버가 실제로 돌린 그래프 실행의 결과다 | `FlowKernelWalkFixtureTest`(통합 테스트, 약 50초) |
 | `fixtures/time.json` | `walk.json` 중 원래 그래프에 지연이 있는 67개. 시드(`20261221`)로 만든 시작 시각·구간·설비·인력과, 단계마다 `FlowRunTiming`이 낸 시각 | `FlowKernelTimeFixtureTest`(단위 테스트) |
 
 - 그래프 하나는 `{processes, ports, connections}`이고, 필드 이름은 서버의 공정·포트·연결과 같다. 알려진 단위는 파일의 `context.knownUnits` 하나다. 표준 자원 종류는 커널에 고정한다(`ResourceTypes`와 같은 목록).
-- 백엔드 테스트 `FlowKernelFixtureTest`가 Java의 지금 답이 파일과 같은지, 31규칙이 각각 한 번 이상 걸리는지 본다. 백엔드 CI는 이 폴더가 바뀌어도 돈다.
+- 백엔드 테스트 `FlowKernelFixtureTest`가 Java의 지금 답이 파일과 같은지, 32규칙이 각각 한 번 이상 걸리는지 본다. 백엔드 CI는 이 폴더가 바뀌어도 돈다.
 
 경로 계산의 답(`routing.json`의 `expected`):
 

@@ -71,12 +71,27 @@ pub struct RunGraph {
     exclusive: HashSet<String>,
     joins: HashSet<String>,
     splits: HashSet<String>,
-    /// The processes on loops, which may have at most [`MAX_PASSES`] steps each in a run (ADR-045 decision 3).
+    /// The processes on loops, which may have at most `loop_passes` steps each in a run (ADR-045 decision 3).
     loops: HashSet<String>,
+    loop_passes: usize,
 }
 
-/// How many steps a process on a loop may have in one run (`FlowRunGraph.MAX_PASSES`, ADR-045 decision 3).
+/// How many steps a process on a loop may have in one run (`LoopPasses`, ADR-045 decision 3) where the revision does not
+/// say, as one published before ADR-086, and what a revision is published with now.
 pub const MAX_PASSES: usize = 10;
+
+/// `LoopPasses.of`: the limit the revision was published with (ADR-086 decision 5).
+fn loop_passes(snapshot: &Json) -> Result<usize, Refusal> {
+    match snapshot.get("loopPasses") {
+        None | Some(Json::Null) => Ok(MAX_PASSES),
+        Some(passes) => passes
+            .as_i64()
+            .and_then(|passes| i32::try_from(passes).ok())
+            .and_then(|passes| usize::try_from(passes).ok())
+            .filter(|passes| *passes >= 1)
+            .ok_or_else(|| Refusal::conflict("Published revision has an invalid loopPasses.")),
+    }
+}
 
 /// The processes on loops that can run (`PublishedFlowRunGraphReader.loopNodes`, ADR-045 decision 1): a loop is the
 /// processes that reach each other, and it runs when an Exclusive or Split gateway on it has a connection out of it and no
@@ -217,6 +232,17 @@ fn number(node: Option<&Json>) -> Option<Decimal> {
         Json::Number(value) => Decimal::parse(&value.to_string()),
         _ => None,
     }
+}
+
+/// A number the arithmetic can hold. The server's ends in an `ArithmeticException` on one it cannot, a 500.
+pub(crate) fn require_computable(number: &Decimal) -> Result<(), Refusal> {
+    if number.is_computable() {
+        return Ok(());
+    }
+    Err(Refusal {
+        code: "INTERNAL",
+        message: format!("{} has too many places to compute with.", number.to_plain_string()),
+    })
 }
 
 fn node_type(process: &Json, kind: &str) -> bool {
@@ -439,12 +465,18 @@ impl RunGraph {
             joins,
             splits,
             loops,
+            loop_passes: loop_passes(snapshot)?,
         })
     }
 
     /// Whether the node is on a loop that can run (ADR-045 decision 1).
     pub fn on_loop(&self, node: &str) -> bool {
         self.loops.contains(node)
+    }
+
+    /// How many steps a process on a loop may have in one run of this revision.
+    pub fn loop_passes(&self) -> usize {
+        self.loop_passes
     }
 
     /// The nodes nothing leads into, in the order drawn.
@@ -587,11 +619,15 @@ impl RunGraph {
         if edges.is_empty() {
             return Ok(Vec::new());
         }
+        require_computable(&total)?;
         let mut amounts: HashMap<&str, Decimal> = HashMap::new();
         let mut assigned = Decimal::zero();
         let mut rest = None;
         let mut last_share = None;
         for edge in edges {
+            if let Some(value) = &edge.split_value {
+                require_computable(value)?;
+            }
             let amount = match (edge.split_kind.as_deref(), &edge.split_value) {
                 (Some("rest"), _) => {
                     rest = Some(edge);
@@ -653,7 +689,7 @@ impl RunGraph {
         reason: Option<&'static str>,
         share: Option<Decimal>,
     ) -> Result<Decision, Refusal> {
-        let loss = loss(edge, sent);
+        let loss = loss(edge, sent)?;
         if let Some(loss) = &loss
             && loss.arrived.signum() == 0
         {
@@ -773,19 +809,23 @@ fn decision(
 }
 
 /// A connection's loss on a positive quantity: what arrives, rounded to 4 places half up, never more than was sent.
-fn loss(edge: &Edge, values: &Json) -> Option<Loss> {
-    let rate = edge.loss_rate.as_ref()?;
-    let sent = number(values.get("quantity")).filter(|sent| sent.signum() > 0)?;
+fn loss(edge: &Edge, values: &Json) -> Result<Option<Loss>, Refusal> {
+    let sent = number(values.get("quantity")).filter(|sent| sent.signum() > 0);
+    let (Some(rate), Some(sent)) = (&edge.loss_rate, sent) else {
+        return Ok(None);
+    };
+    require_computable(rate)?;
+    require_computable(&sent)?;
     let mut arrived = sent.multiply(&Decimal::from_int(1).subtract(rate)).set_scale_half_up(4);
     if arrived.compare(&sent).is_gt() {
         arrived = sent.clone();
     }
-    Some(Loss {
+    Ok(Some(Loss {
         lost: sent.subtract(&arrived),
         sent,
         rate: rate.clone(),
         arrived,
-    })
+    }))
 }
 
 /// The output with its quantity replaced.

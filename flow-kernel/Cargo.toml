@@ -3,7 +3,7 @@ name = "flowmat-flow-kernel"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.97"
-description = "FlowMat's flow meaning in one place: port contracts, the 31 validation rules and routing, answering as the backend's Java does (ADR-040)"
+description = "FlowMat's flow meaning in one place: port contracts, the 32 validation rules and routing, answering as the backend's Java does (ADR-040)"
 publish = false
 
 [lib]
@@ -16,3 +16,7 @@ flowmat-condition = { path = "../condition-expression" }
 # arbitrary_precision keeps a number's text, so 2.50 stays 2.50 as Java's BigDecimal keeps its scale; preserve_order
 # reads an object's fields in the order written, as Jackson does.
 serde_json = { version = "1", features = ["arbitrary_precision", "preserve_order"] }
+
+[dev-dependencies]
+# Property tests (tests/*properties.rs). Never linked into the library or the WebAssembly module.
+proptest = { version = "1", default-features = false, features = ["std"] }

@@ -4,6 +4,9 @@
 
 const NANOS_PER_SECOND: i128 = 1_000_000_000;
 const SECONDS_PER_DAY: i128 = 86_400;
+/// `Instant.MIN` and `Instant.MAX`, a billion years either way, in nanoseconds.
+const EARLIEST: i128 = -31_557_014_167_219_200 * NANOS_PER_SECOND;
+const LATEST: i128 = 31_556_889_864_403_199 * NANOS_PER_SECOND + 999_999_999;
 
 /// An instant (nanoseconds since 1970-01-01T00:00Z) and the offset, in seconds east of UTC, it is shown in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,9 +36,10 @@ impl DateTime {
         }
     }
 
+    /// The time `nanos` later, or the last one a Java `Instant` can hold.
     pub fn plus_nanos(&self, nanos: i128) -> DateTime {
         DateTime {
-            nanos: self.nanos + nanos,
+            nanos: self.nanos.saturating_add(nanos).clamp(EARLIEST, LATEST),
             offset: self.offset,
         }
     }
@@ -224,6 +228,15 @@ mod tests {
         ] {
             assert_eq!(DateTime::parse(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn adding_stops_at_the_last_time_java_can_hold() {
+        let start = DateTime::parse("2026-12-21T09:00:00+09:00").unwrap();
+        let last = start.at_offset(0).plus_nanos(i128::MAX);
+        assert_eq!(last.format(), "1000000000-12-31T23:59:59.999999999Z");
+        assert_eq!(last.plus_nanos(1), last);
+        assert_eq!(start.plus_nanos(-1).format(), "2026-12-21T08:59:59.999999999+09:00");
     }
 
     #[test]
