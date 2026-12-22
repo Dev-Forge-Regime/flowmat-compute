@@ -114,6 +114,31 @@ proptest! {
         }
     }
 
+    /// Any scale a Java `int` holds is ordered and written at once, however many places it stands for.
+    #[test]
+    fn far_scales_have_one_order(
+        a in (-99i64..99, any::<i32>()), b in (-99i64..99, any::<i32>()), near in -3i64..3,
+    ) {
+        let read = |unscaled: i64, exponent: i64| Decimal::parse(&format!("{unscaled}e{exponent}"));
+        let exponents = (i64::from(a.1), i64::from(b.1));
+        for other in [exponents.1, exponents.0 + near] {
+            let (Some(left), Some(right)) = (read(a.0, exponents.0), read(b.0, other)) else { continue };
+            prop_assert_eq!(left.compare(&right), right.compare(&left).reverse());
+            let gap = exponents.0 - other;
+            let expected = if gap.abs() <= 3 {
+                at((a.0.into(), -exponents.0), (-exponents.0).max(-other)).cmp(&at((b.0.into(), -other), (-exponents.0).max(-other)))
+            } else if a.0 == 0 || b.0 == 0 || (a.0 < 0) != (b.0 < 0) {
+                a.0.signum().cmp(&b.0.signum())
+            } else {
+                let size = gap.cmp(&0);
+                if a.0 < 0 { size.reverse() } else { size }
+            };
+            prop_assert_eq!(left.compare(&right), expected);
+            let written = Decimal::parse(&left.to_plain_string()).expect("a number");
+            prop_assert!(written.compare(&left).is_eq());
+        }
+    }
+
     /// Written plain and read back: the same number, and the same scale unless it was negative, which plain text cannot say.
     #[test]
     fn text_reads_back(number in long()) {

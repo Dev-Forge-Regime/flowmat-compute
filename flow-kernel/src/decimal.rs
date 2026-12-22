@@ -4,6 +4,11 @@
 
 use std::cmp::Ordering;
 
+/// How far from 0 a scale may be for a number's places to be written out. Any scale of a Java `int` can be read,
+/// compared and passed on, but `1E+999999999` has a billion digits: Java's arithmetic ends in an `ArithmeticException`
+/// there, and here the memory would run out.
+const MAX_PLACES: i64 = 1_000_000;
+
 /// `±unscaled × 10^-scale`. `digits` are the unscaled value's decimal digits, most significant first, with no leading
 /// zero; zero has no digits and is never negative.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +44,7 @@ impl Decimal {
     }
 
     /// A JSON number's text, as Jackson reads it into a `BigDecimal`: `10` has scale 0, `2.50` scale 2, `1E+2` scale -2.
+    /// `None` also where the scale is outside a Java `int`, which `BigDecimal` refuses.
     pub fn parse(text: &str) -> Option<Decimal> {
         let (negative, rest) = match text.strip_prefix('-') {
             Some(rest) => (true, rest),
@@ -62,7 +68,9 @@ impl Decimal {
             }
             digits.push(byte - b'0');
         }
-        Some(Decimal::new(negative, digits, fraction.len() as i64 - exponent))
+        let scale = (fraction.len() as i64).checked_sub(exponent)?;
+        i32::try_from(scale).ok()?;
+        Some(Decimal::new(negative, digits, scale))
     }
 
     pub fn signum(&self) -> i8 {
@@ -77,6 +85,12 @@ impl Decimal {
         self.scale
     }
 
+    /// Whether the number can be computed with: its places can be written out. Adding, multiplying and rounding are for
+    /// numbers that can.
+    pub fn is_computable(&self) -> bool {
+        self.scale.abs() <= MAX_PLACES
+    }
+
     pub fn negate(&self) -> Decimal {
         Decimal::new(!self.negative, self.digits.clone(), self.scale)
     }
@@ -88,8 +102,13 @@ impl Decimal {
         digits
     }
 
+    /// The exact sum. Of two numbers too far apart to write out, the one larger in size: only the check's percent total
+    /// can come to that, since routing refuses such numbers first.
     pub fn add(&self, other: &Decimal) -> Decimal {
         let scale = self.scale.max(other.scale);
+        if scale - self.scale.min(other.scale) > 2 * MAX_PLACES {
+            return if self.compare_size(other).is_lt() { other } else { self }.clone();
+        }
         let (left, right) = (self.digits_at(scale), other.digits_at(scale));
         if self.negative == other.negative {
             return Decimal::new(self.negative, add_digits(&left, &right), scale);
@@ -163,15 +182,14 @@ impl Decimal {
     /// in seconds becomes nanoseconds (`Duration.ofNanos`). Saturates far beyond any delay.
     pub fn whole_after_moving_right(&self, places: i64) -> i128 {
         let shift = places - self.scale;
-        let mut digits: Vec<u8> = self.digits.clone();
-        if shift >= 0 {
-            digits.extend(std::iter::repeat_n(0, shift as usize));
-        } else {
-            digits.truncate(digits.len().saturating_sub((-shift) as usize));
-        }
+        let kept = self.digits.len().saturating_sub(shift.min(0).unsigned_abs() as usize);
         let mut whole: i128 = 0;
-        for digit in digits {
-            whole = whole.saturating_mul(10).saturating_add(digit as i128);
+        for digit in &self.digits[..kept] {
+            whole = whole.saturating_mul(10).saturating_add(i128::from(*digit));
+        }
+        // 39 more places already pass the largest i128.
+        for _ in 0..shift.clamp(0, 39) {
+            whole = whole.saturating_mul(10);
         }
         if self.negative { -whole } else { whole }
     }
@@ -189,7 +207,8 @@ impl Decimal {
         )
     }
 
-    /// `toPlainString()`: no exponent; a positive scale keeps its trailing zeros.
+    /// `toPlainString()`: no exponent; a positive scale keeps its trailing zeros. A number too long to write out is
+    /// written as `toString()` does, `1E+999999999`.
     pub fn to_plain_string(&self) -> String {
         let mut text = String::new();
         if self.negative {
@@ -200,6 +219,15 @@ impl Decimal {
         } else {
             self.digits.iter().map(|digit| char::from(b'0' + digit)).collect()
         };
+        if !self.is_computable() {
+            text.push_str(&digits[..1]);
+            if digits.len() > 1 {
+                text.push('.');
+                text.push_str(&digits[1..]);
+            }
+            text.push_str(&format!("E{:+}", digits.len() as i64 - 1 - self.scale));
+            return text;
+        }
         if self.scale <= 0 {
             text.push_str(&digits);
             if !self.digits.is_empty() {
@@ -231,9 +259,24 @@ impl Decimal {
         if sign != Ordering::Equal || self.signum() == 0 {
             return sign;
         }
-        let scale = self.scale.max(other.scale);
-        let magnitude = compare_digits(&self.digits_at(scale), &other.digits_at(scale));
-        if self.negative { magnitude.reverse() } else { magnitude }
+        let size = self.compare_size(other);
+        if self.negative { size.reverse() } else { size }
+    }
+
+    /// The order without the signs: by the place of the first digit, then digit by digit.
+    fn compare_size(&self, other: &Decimal) -> Ordering {
+        let first_place = |number: &Decimal| number.digits.len() as i64 - number.scale;
+        match (self.digits.is_empty(), other.digits.is_empty()) {
+            (false, false) => {}
+            (one, another) => return another.cmp(&one),
+        }
+        let length = self.digits.len().max(other.digits.len());
+        let digits = |number: &Decimal, at: usize| number.digits.get(at).copied().unwrap_or(0);
+        first_place(self).cmp(&first_place(other)).then_with(|| {
+            (0..length)
+                .map(|at| digits(self, at))
+                .cmp((0..length).map(|at| digits(other, at)))
+        })
     }
 
     /// The number as Jackson writes a `BigDecimal` with `WRITE_BIGDECIMAL_AS_PLAIN`.
@@ -302,6 +345,30 @@ mod tests {
         assert_eq!(nanos("3600"), 3_600_000_000_000);
         assert_eq!(nanos("0.5"), 500_000_000);
         assert_eq!(nanos("-1.0000000009"), -1_000_000_000);
+    }
+
+    /// Java's answers: `BigDecimal` keeps any `int` scale, compares it at once and prints it with `toString`.
+    #[test]
+    fn far_scales_are_compared_and_written_without_their_places() {
+        let (huge, tiny) = (d("1.5e999999999"), d("-25e-2147483647"));
+        assert!(huge.compare(&d("9999999999.9999")).is_gt() && tiny.compare(&d("0")).is_lt());
+        assert!(tiny.compare(&d("-1")).is_gt() && huge.compare(&d("15e999999998")).is_eq());
+        assert_eq!(huge.to_plain_string(), "1.5E+999999999");
+        assert_eq!(tiny.plain(), "-2.5E-2147483646");
+        assert_eq!(huge.to_json().to_string().to_uppercase(), "1.5E+999999999");
+        assert_eq!(huge.add(&tiny), huge);
+        assert_eq!(tiny.add(&Decimal::zero()), tiny);
+        assert_eq!(huge.whole_after_moving_right(9), i128::MAX);
+        assert_eq!(tiny.whole_after_moving_right(9), 0);
+        assert!(!huge.is_computable() && d("1e1000000").is_computable());
+        for text in [
+            "1e2147483649",
+            "1e-2147483648",
+            "0.5e-9223372036854775808",
+            "1e9223372036854775807",
+        ] {
+            assert_eq!(Decimal::parse(text), None, "{text}");
+        }
     }
 
     fn d(text: &str) -> Decimal {

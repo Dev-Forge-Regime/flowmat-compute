@@ -57,6 +57,9 @@ fn any_number() -> impl Strategy<Value = Json> {
         4 => prop::sample::select(vec!["0", "1", "0.1", "0.9999", "-0.05", "2.50", "50", "100", "33.3333", "1E+2", "-3"])
             .prop_map(number),
         1 => "-?(0|[1-9][0-9]{0,20})(\\.[0-9]{1,20})?(e-?[1-9][0-9]?)?".prop_map(|text| number(&text)),
+        // More places than memory holds, up to the last scale of a Java int and past it.
+        1 => prop::sample::select(vec!["1e999999999", "-1e999999999", "3e-999999999", "0e999999999", "1e2147483648",
+            "1e-2147483648", "1e2147483649", "0.5e-9223372036854775808"]).prop_map(number),
     ]
 }
 
@@ -524,7 +527,8 @@ fn well_formed(graph: &Json, runtime: &RunGraph, answer: &Json) -> Result<(), Te
     Ok(())
 }
 
-/// Each time is no earlier than the start, but for the part of a microsecond Java cuts.
+/// Each time is no earlier than the start, but for the part of a microsecond Java cuts. A delay can also lead past the
+/// year 9999, which is written with more digits than are read.
 fn times_go_forward(answer: &Json, start: DateTime) -> Result<(), TestCaseError> {
     let earliest = start.truncated_to_micros().instant();
     let steps = answer["steps"].as_array().expect("steps");
@@ -532,9 +536,18 @@ fn times_go_forward(answer: &Json, start: DateTime) -> Result<(), TestCaseError>
     prop_assert_eq!(steps.len(), times.len());
     let read = |time: &Json, name: &str| {
         time.get(name).map(|text| {
-            DateTime::parse(text.as_str().expect("text"))
-                .unwrap_or_else(|| panic!("{text} is a time"))
-                .instant()
+            let text = text.as_str().expect("text");
+            let year = text.find('-').expect("a year");
+            DateTime::parse(text).map_or_else(
+                || {
+                    if year > 4 {
+                        i128::MAX
+                    } else {
+                        panic!("{text} is a time")
+                    }
+                },
+                |time| time.instant(),
+            )
         })
     };
     for time in times {
