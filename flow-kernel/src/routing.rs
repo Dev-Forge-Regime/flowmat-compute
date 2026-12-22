@@ -219,6 +219,17 @@ fn number(node: Option<&Json>) -> Option<Decimal> {
     }
 }
 
+/// A number the arithmetic can hold. The server's ends in an `ArithmeticException` on one it cannot, a 500.
+pub(crate) fn require_computable(number: &Decimal) -> Result<(), Refusal> {
+    if number.is_computable() {
+        return Ok(());
+    }
+    Err(Refusal {
+        code: "INTERNAL",
+        message: format!("{} has too many places to compute with.", number.to_plain_string()),
+    })
+}
+
 fn node_type(process: &Json, kind: &str) -> bool {
     text_or_null(process.get("nodeType")).is_some_and(|value| graph::equals_ignore_case(&value, kind))
 }
@@ -587,11 +598,15 @@ impl RunGraph {
         if edges.is_empty() {
             return Ok(Vec::new());
         }
+        require_computable(&total)?;
         let mut amounts: HashMap<&str, Decimal> = HashMap::new();
         let mut assigned = Decimal::zero();
         let mut rest = None;
         let mut last_share = None;
         for edge in edges {
+            if let Some(value) = &edge.split_value {
+                require_computable(value)?;
+            }
             let amount = match (edge.split_kind.as_deref(), &edge.split_value) {
                 (Some("rest"), _) => {
                     rest = Some(edge);
@@ -653,7 +668,7 @@ impl RunGraph {
         reason: Option<&'static str>,
         share: Option<Decimal>,
     ) -> Result<Decision, Refusal> {
-        let loss = loss(edge, sent);
+        let loss = loss(edge, sent)?;
         if let Some(loss) = &loss
             && loss.arrived.signum() == 0
         {
@@ -773,19 +788,23 @@ fn decision(
 }
 
 /// A connection's loss on a positive quantity: what arrives, rounded to 4 places half up, never more than was sent.
-fn loss(edge: &Edge, values: &Json) -> Option<Loss> {
-    let rate = edge.loss_rate.as_ref()?;
-    let sent = number(values.get("quantity")).filter(|sent| sent.signum() > 0)?;
+fn loss(edge: &Edge, values: &Json) -> Result<Option<Loss>, Refusal> {
+    let sent = number(values.get("quantity")).filter(|sent| sent.signum() > 0);
+    let (Some(rate), Some(sent)) = (&edge.loss_rate, sent) else {
+        return Ok(None);
+    };
+    require_computable(rate)?;
+    require_computable(&sent)?;
     let mut arrived = sent.multiply(&Decimal::from_int(1).subtract(rate)).set_scale_half_up(4);
     if arrived.compare(&sent).is_gt() {
         arrived = sent.clone();
     }
-    Some(Loss {
+    Ok(Some(Loss {
         lost: sent.subtract(&arrived),
         sent,
         rate: rate.clone(),
         arrived,
-    })
+    }))
 }
 
 /// The output with its quantity replaced.

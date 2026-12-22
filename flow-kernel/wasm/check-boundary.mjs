@@ -102,5 +102,40 @@ for (const request of variants(good)) {
   const walked = call('walk', sent)
   expect('walk', walked.error !== undefined || Array.isArray(walked.steps), sent)
 }
+
+// Numbers with more places than memory holds: read, compared and passed on, and refused where they are computed with.
+const raw = (value) => JSON.stringify(value).replace(/"@([^"]*)"/g, '$1')
+for (const number of ['@1e999999999', '@-1e999999999', '@1e-999999999', '@1e2147483647', '@1e2147483648', '@1e-2147483648',
+  '@0e999999999', '@0.5e-9223372036854775808', '@1e9223372036854775807', `@1e${'9'.repeat(40)}`]) {
+  for (const request of [
+    { ...good, input: { quantity: number, unit: 'kg' }, probes: [{ nodeId: 'b', output: { quantity: number } }] },
+    ...[['ports', 0, 'quantity'], ['connections', 0, 'delayTimeSec'], ['connections', 0, 'capacity'],
+      ['connections', 1, 'splitValue'], ['connections', 2, 'lossRate']].map(([part, index, field]) => ({
+      ...good, graph: { ...good.graph, [part]: good.graph[part].with(index, { ...good.graph[part][index], [field]: number }) },
+    })),
+  ]) {
+    const sent = raw(request)
+    expect('validate', Array.isArray(call('validate', sent).issues), sent)
+    const routed = call('route', sent)
+    expect('route', routed.error !== undefined || Array.isArray(routed.probes), sent)
+    const walked = call('walk', sent)
+    expect('walk', walked.error !== undefined || Array.isArray(walked.steps), sent)
+  }
+}
+const refused = call('walk', raw({ ...good, input: { quantity: '@1e999999999' } })).steps.find((step) => step.refusal)
+expect('a number too long', refused?.refusal.status === 500, refused)
+
+// A line of gateways far longer than the module's stack could follow call by call.
+for (const [kind, fields] of [['exclusive', {}], ['split', { splitKind: 'rest' }]]) {
+  const length = 6000
+  const gateways = Array.from({ length }, (_, index) => node(`g${index}`, kind))
+  const graph = {
+    processes: [node('start'), ...gateways, node('end')], ports: [],
+    connections: [link('in', 'start', 'g0'),
+      ...gateways.map((gateway, index) => link(`c${index}`, gateway.processId, gateways[index + 1]?.processId ?? 'end', fields))],
+  }
+  const walked = call('walk', JSON.stringify({ graph, input: { quantity: 1 } }))
+  expect(`${length} ${kind} gateways`, walked.status === 'finished' && walked.steps.length === length + 2, walked)
+}
 stillWorks()
 console.log(`${calls} calls answered without a trap`)
