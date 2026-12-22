@@ -4,9 +4,9 @@ name: CI
 # WebAssembly build, and the editor's module built the same way FlowMat checks it.
 on:
   push:
-    branches: [ main ]
+    branches: [ main, dev ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, dev ]
   workflow_dispatch:
 
 concurrency:
@@ -43,7 +43,10 @@ jobs:
     - name: Lint the WebAssembly build
       run: cargo clippy --locked --lib --target wasm32-unknown-unknown -- -D warnings
 
-    - name: Test against the shared fixtures
+    # The fixtures, and the properties on this many inputs each. A failure prints the smallest input it found.
+    - name: Test against the shared fixtures and the properties
+      env:
+        PROPTEST_CASES: 5000
       run: cargo test --locked
 
     - name: Build for WebAssembly
@@ -56,6 +59,9 @@ jobs:
 
     - name: Check the fixtures through the WebAssembly build
       run: node wasm/check-fixtures.mjs
+
+    - name: Send the WebAssembly build broken input
+      run: node wasm/check-boundary.mjs
 
   editor-module:
     runs-on: ubuntu-latest
