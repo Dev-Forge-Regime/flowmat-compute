@@ -17,7 +17,8 @@ pub struct Decimal {
 impl Decimal {
     /// Reads a number the way `new BigDecimal(String)` does: an optional sign, digits with an optional decimal point, and
     /// an optional exponent. A digit is any character `Character.isDigit` accepts, so `١٢.٥` is 12.5. `None` where Java
-    /// throws `NumberFormatException`, including an exponent or a scale outside a Java `int`.
+    /// throws `NumberFormatException`, including a scale outside a Java `int`. The exponent alone does not decide: Java
+    /// reads `1e2147483648`, whose scale is the smallest `int`.
     pub fn parse(text: &str) -> Option<Decimal> {
         let mut characters = text.chars().peekable();
         let negative = match characters.peek() {
@@ -93,7 +94,8 @@ impl Decimal {
     }
 }
 
-/// Java reads the exponent into an int: an optional sign and at least one digit.
+/// An optional sign and at least one digit; Java takes up to ten after leading zeros. Whether the number can be read is
+/// then up to its scale.
 fn parse_exponent(text: &str) -> Option<i64> {
     let (negative, digits) = match text.strip_prefix('-') {
         Some(rest) => (true, rest),
@@ -105,12 +107,11 @@ fn parse_exponent(text: &str) -> Option<i64> {
     let mut value: i64 = 0;
     for character in digits.chars() {
         value = value * 10 + i64::from(chars::char_digit(character)?);
-        if value > i64::from(i32::MAX) + 1 {
+        if value > 9_999_999_999 {
             return None;
         }
     }
-    let value = if negative { -value } else { value };
-    (value >= i64::from(i32::MIN) && value <= i64::from(i32::MAX)).then_some(value)
+    Some(if negative { -value } else { value })
 }
 
 impl Ord for Decimal {
@@ -163,25 +164,32 @@ mod tests {
 
     #[test]
     fn refuses_what_big_decimal_refuses() {
-        for text in [
-            "",
-            "-",
-            ".",
-            "1e",
-            "1e+",
-            "1.2.3",
-            "1x",
-            "--1",
-            "1e2147483648",
-            "NaN",
-            "Infinity",
-        ] {
+        for text in ["", "-", ".", "1e", "1e+", "1.2.3", "1x", "--1", "NaN", "Infinity"] {
             assert_eq!(Decimal::parse(text), None, "{text}");
         }
-        assert!(Decimal::parse("1e2147483647").is_some());
-        assert!(
-            Decimal::parse("1e-2147483648").is_none(),
-            "the scale would not fit an int"
-        );
+    }
+
+    /// Measured with `new BigDecimal(String)` on JDK 21: what counts is that the scale, the fraction's digits less the
+    /// exponent, fits an int.
+    #[test]
+    fn reads_every_scale_an_int_holds() {
+        for (last, past) in [
+            ("1e2147483648", "1e2147483649"),
+            ("-1e2147483648", "-1e2147483649"),
+            ("12e2147483648", "12e2147483649"),
+            ("0.5e2147483649", "0.5e2147483650"),
+            ("1.25e2147483650", "1.25e2147483651"),
+            ("1e-2147483647", "1e-2147483648"),
+            ("10e-2147483647", "10e-2147483648"),
+            ("1.5e-2147483646", "1.5e-2147483647"),
+            ("1e+02147483648", "1e10000000000"),
+        ] {
+            assert!(Decimal::parse(last).is_some(), "{last}");
+            assert_eq!(Decimal::parse(past), None, "{past}");
+        }
+        assert!(number("1e2147483648") > number("5") && number("1e2147483648") > number("1e2147483647"));
+        assert!(number("0.5e2147483649") == number("5e2147483648"));
+        assert!(number("0e2147483648") == number("0") && number("1e-2147483647") > number("0"));
+        assert_eq!(number("1e000000000000000000005"), number("100000"));
     }
 }
