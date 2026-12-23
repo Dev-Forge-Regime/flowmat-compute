@@ -15,7 +15,8 @@
     {"name": "full-width unit, boolean attrs", "snapshot": {"quantity": 10, "unit": "\uff4b\uff47", "attrs": {"a": true, "b": true}}},
     {"name": "array and object fields", "snapshot": {"quantity": [2], "unit": {"kg": 1}}},
     {"name": "not an object", "snapshot": []},
-    {"name": "more digits than a double holds, just below", "snapshot": {"quantity": 12345678901234567890.12, "attrs": {"weight": 1E+1}}}
+    {"name": "more digits than a double holds, just below", "snapshot": {"quantity": 12345678901234567890.12, "attrs": {"weight": 1E+1}}},
+    {"name": "largest exponent", "snapshot": {"quantity": 1e2147483648}}
   ],
   "cases": [
     {"source": "quantity >= 2 and (unit = 'kg' or attrs.approved = true) and not item = 'blocked'", "declared": ["approved"]},
@@ -158,6 +159,7 @@
     {"source": "quantity = 2;"},
     {"source": "quantity = [2]"},
     {"source": "quantity = 2 && unit = 'kg'"},
-    {"source": "quantity = 2 || unit = 'kg'"}
+    {"source": "quantity = 2 || unit = 'kg'"},
+    {"source": "quantity > 5"}
   ]
 }

@@ -536,6 +536,20 @@
       "processes": [],
       "ports": [],
       "connections": []
+    }},
+    {"id": "join-unit-list", "note": "A unit that is not text merges to empty text.", "input": {"quantity": 1, "unit": []}, "graph": {
+      "processes": [
+        {"processId": "a", "processName": "Line A", "nodeType": "process"},
+        {"processId": "j", "processName": "Gather", "nodeType": "join"}],
+      "ports": [],
+      "connections": [{"connectionId": "c1", "workflowId": "wf", "fromProcessId": "a", "toProcessId": "j", "defaultRoute": false}]
+    }},
+    {"id": "join-unit-number", "note": "A number as the unit merges as text. The server stores 1e2 as 100, so its run answers \"100\".", "input": {"quantity": 1, "unit": 1e2}, "graph": {
+      "processes": [
+        {"processId": "a", "processName": "Line A", "nodeType": "process"},
+        {"processId": "j", "processName": "Gather", "nodeType": "join"}],
+      "ports": [],
+      "connections": [{"connectionId": "c1", "workflowId": "wf", "fromProcessId": "a", "toProcessId": "j", "defaultRoute": false}]
     }}
   ]
 }
