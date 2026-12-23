@@ -404,10 +404,15 @@ fn sent(runtime: &RunGraph, from: &Step, connection: &str) -> Result<Json, Refus
         .unwrap_or(output))
 }
 
-/// Jackson's `asText` of a scalar.
+/// Jackson's `asText`: a number as `BigDecimal` writes it, and nothing for a list or an object.
 fn as_text(value: &Json) -> String {
     match value {
         Json::String(text) => text.clone(),
+        Json::Number(number) => {
+            let text = number.to_string();
+            Decimal::parse(&text).map_or(text, |number| number.to_java_string())
+        }
+        Json::Array(_) | Json::Object(_) => String::new(),
         other => other.to_string(),
     }
 }
