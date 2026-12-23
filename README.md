@@ -29,6 +29,20 @@ FlowMat의 순수 계산을 Rust 라이브러리로 둔 저장소다. 서비스�
 - 실패하면 줄인 입력의 씨앗이 테스트 옆 `*.proptest-regressions`에 적힌다. 함께 커밋하면 다음부터 먼저 돈다.
 - `wasm/check-boundary.mjs`는 깨진 UTF-8, 잘린 JSON, 빈 입력, 모양이 틀린 JSON을 WebAssembly 모듈에 넣어 trap 없이 답하는지 본다.
 
+### 무작위 입력을 Java와 대조하기
+
+고정 입력에 없는 입력에서도 두 쪽의 답이 같은지 본다. `scripts/java-cases.sh`가 성질 테스트의 생성기로 입력을 만들어 이쪽의 답과 함께 적고, FlowMat의 `KernelRandomCases*Test`가 Java로 답해 비교한다. 같은 시드와 개수는 늘 같은 파일이다.
+
+```bash
+scripts/java-cases.sh /tmp/cases 1 5000
+```
+
+```bash
+cd <FlowMat>/flowmat_backend && ./gradlew test --tests '*KernelRandomCases*Test' -Dkernel.cases=/tmp/cases
+```
+
+`flow-kernel/README.md`의 "Java와 다른 곳"은 비교에서 빠진다. 그 밖의 차이가 나오면 작은 입력으로 줄여 원인을 찾고, 고친 뒤 고정 입력이나 `tests/java_answers.rs`에 남긴다.
+
 툴체인은 각 크레이트의 `rust-toolchain.toml`(1.97.0, `wasm32-unknown-unknown`)이 정한다.
 
 ## 측정

@@ -18,7 +18,7 @@ FlowMat 조건식 언어의 Rust 구현이다. 백엔드의 Java `ConditionExpre
 
 | 파일 | 내용 | 누가 쓰나 |
 |---|---|---|
-| `cases.json` | 손으로 고른 원문 141개와 스냅숏 15개 | 사람 |
+| `cases.json` | 손으로 고른 원문 142개와 스냅숏 16개 | 사람 |
 | `cases.expected.json` | 각 원문에 Java가 답한 것: 오류(위치·사유), 또는 읽는 속성과 스냅숏마다의 결과(`1`/`0`), 선언된 속성 검사. JDK의 공백·숫자 표 | `ConditionExpressionFixtureTest` |
 | `generated.json` | 고정 시드로 만든 원문 1,500개(1,129개가 컴파일된다)와 스냅숏 24개, Java의 답 | `ConditionExpressionFixtureTest` |
 
