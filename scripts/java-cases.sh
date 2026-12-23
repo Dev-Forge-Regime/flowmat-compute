@@ -6,7 +6,7 @@
 #   JAVA_CASES_FAR=1 scripts/java-cases.sh ...    also numbers such as 1e999999999 (flow-kernel/README.md lists how
 #                                                 the two sides differ there)
 #
-# Then, in FlowMat: ./gradlew test --tests '*KernelRandomCasesTest' -Dkernel.cases=OUT_DIR
+# Then, in FlowMat: ./gradlew test --tests '*KernelRandomCases*Test' -Dkernel.cases=OUT_DIR
 set -euo pipefail
 OUT=${1:?usage: scripts/java-cases.sh OUT_DIR [SEED] [COUNT]}
 mkdir -p "$OUT"
