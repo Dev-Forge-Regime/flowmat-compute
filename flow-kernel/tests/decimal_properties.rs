@@ -9,6 +9,9 @@ use flowmat_flow_kernel::decimal::Decimal;
 use proptest::prelude::*;
 use proptest::test_runner::FileFailurePersistence;
 
+#[path = "java_cases/decimals.rs"]
+mod java_cases;
+
 fn config() -> ProptestConfig {
     ProptestConfig {
         failure_persistence: Some(Box::new(FileFailurePersistence::WithSource("proptest-regressions"))),

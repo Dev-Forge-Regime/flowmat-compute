@@ -219,14 +219,8 @@ impl Decimal {
         } else {
             self.digits.iter().map(|digit| char::from(b'0' + digit)).collect()
         };
-        if !self.is_computable() {
-            text.push_str(&digits[..1]);
-            if digits.len() > 1 {
-                text.push('.');
-                text.push_str(&digits[1..]);
-            }
-            text.push_str(&format!("E{:+}", digits.len() as i64 - 1 - self.scale));
-            return text;
+        if !self.is_computable() && self.has_java_exponent() {
+            return self.to_java_string();
         }
         if self.scale <= 0 {
             text.push_str(&digits);
@@ -246,6 +240,24 @@ impl Decimal {
             text.push_str(&digits);
         }
         text
+    }
+
+    /// Whether `toString()` writes an exponent.
+    fn has_java_exponent(&self) -> bool {
+        self.scale < 0 || self.digits.len().max(1) as i64 - 1 - self.scale < -6
+    }
+
+    /// `toString()`: plain with a scale of at least 0 and no more than five zeros after the point, else with an exponent.
+    pub fn to_java_string(&self) -> String {
+        let digits: String = self.digits.iter().map(|digit| char::from(b'0' + digit)).collect();
+        let digits = if digits.is_empty() { "0" } else { &digits };
+        if !self.has_java_exponent() {
+            return self.to_plain_string();
+        }
+        let exponent = digits.len() as i64 - 1 - self.scale;
+        let sign = if self.negative { "-" } else { "" };
+        let point = if digits.len() > 1 { "." } else { "" };
+        format!("{sign}{}{point}{}E{exponent:+}", &digits[..1], &digits[1..])
     }
 
     /// `stripTrailingZeros().toPlainString()`, as messages print numbers.
@@ -369,6 +381,31 @@ mod tests {
         ] {
             assert_eq!(Decimal::parse(text), None, "{text}");
         }
+    }
+
+    /// Measured on JDK 21.
+    #[test]
+    fn writes_text_as_java_does() {
+        for (text, written) in [
+            ("100", "100"),
+            ("1E+2", "1E+2"),
+            ("1.0E+1", "10"),
+            ("2.50", "2.50"),
+            ("0.000001", "0.000001"),
+            ("0.0000001", "1E-7"),
+            ("0.00", "0.00"),
+            ("0E-7", "0E-7"),
+            ("0E+3", "0E+3"),
+            ("-0.0", "0.0"),
+            ("-12.5E-10", "-1.25E-9"),
+            ("123E+1", "1.23E+3"),
+            ("1E+999999999", "1E+999999999"),
+        ] {
+            assert_eq!(d(text).to_java_string(), written, "{text}");
+        }
+        // As many digits as places: long, but no longer than it was read.
+        let long = format!("0.{}", "3".repeat(1_000_001));
+        assert!(d(&long).to_java_string() == long && d(&long).to_plain_string() == long);
     }
 
     fn d(text: &str) -> Decimal {
